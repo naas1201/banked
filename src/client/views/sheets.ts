@@ -271,6 +271,7 @@ function syncLine(ctx: Ctx): string {
   if (s.phase === "syncing") return "Syncing…";
   if (s.phase === "offline") return "Offline. Changes stay on this phone.";
   if (s.phase === "unauthorized") return "Key rejected. Enter the new key.";
+  if (s.phase === "rejected") return "Server refused a change. It stays on this phone.";
   if (s.phase === "error") return "Server unreachable. Will retry.";
   if (!s.lastAt) return "Not synced yet";
   return `Synced ${agoText(s.lastAt)}`;

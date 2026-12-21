@@ -23,7 +23,13 @@ npm run deploy             # wrangler deploy
 ```
 
 Local run needs `sqld` (libsql server) and a `.dev.vars` with `TURSO_URL`, `TURSO_TOKEN`,
-`APP_TOKEN_HASH` (gitignored):
+`APP_TOKEN_HASH` (gitignored). Create it first; the hash is the sha256 of the key you will paste:
+
+```bash
+printf 'TURSO_URL=http://127.0.0.1:8097\nTURSO_TOKEN=local\nAPP_TOKEN_HASH=%s\n' \
+  "$(printf '%s' 'local-test-key-0001' | sha256sum | cut -d' ' -f1)" > .dev.vars
+```
+
 
 ```bash
 npm run build

@@ -3,7 +3,7 @@ import { pushPull, ApiError } from "./api.ts";
 import { getAuthKey, type Store } from "./store.ts";
 
 export type SyncStatus = {
-  phase: "idle" | "syncing" | "offline" | "error" | "unauthorized";
+  phase: "idle" | "syncing" | "offline" | "error" | "unauthorized" | "rejected";
   lastAt: number;
   pending: number;
 };
@@ -93,15 +93,16 @@ export class SyncEngine {
       const unauthorized = status === 401;
       // A permanent refusal (bad body, too large) will not fix itself by retrying; wait for the
       // next change or trigger instead of hammering every minute.
-      const permanent = status >= 400 && status < 500 && status !== 401 && status !== 429;
-      this.publish(unauthorized ? "unauthorized" : offline ? "offline" : "error");
+      // 408 is a server-side timeout and will pass; 400/413/422 are permanent refusals.
+      const permanent = status >= 400 && status < 500 && status !== 401 && status !== 429 && status !== 408;
+      this.publish(unauthorized ? "unauthorized" : offline ? "offline" : permanent ? "rejected" : "error");
       if (!unauthorized && !permanent) {
         this.attempts += 1;
-        // While runs are waiting, keep trying for as long as the app is on screen:
+        // Retry only while the app is on screen (or on the next online / visibility trigger):
         // signal comes and goes, and the queue drains on its own.
         const waiting = hasPendingChanges(this.store.state);
         const visible = typeof document === "undefined" || document.visibilityState === "visible";
-        if (waiting || (visible && this.attempts < 5)) this.request(backoffMs(this.attempts - 1));
+        if (visible && (waiting || this.attempts < 5)) this.request(backoffMs(this.attempts - 1));
       }
     } finally {
       if (epoch === this.epoch) this.inFlight = false;

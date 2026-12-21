@@ -353,15 +353,13 @@ export function setAuthKey(key: string): void {
   void vaultPut(IDB_KEY, key);
 }
 
-export function clearAuthKey(): void {
-  localStorage.removeItem(KEY_KEY);
-  void vaultDelete(IDB_KEY);
-}
-
-/** Same as clearAuthKey but waits for the IndexedDB mirror to be gone (used when erasing data). */
+/**
+ * Removes the stored key. The IndexedDB mirror goes first so no window exists in which the key is
+ * gone from localStorage but still recoverable from the mirror.
+ */
 export async function clearAuthKeyAndVault(): Promise<void> {
-  localStorage.removeItem(KEY_KEY);
   await vaultDelete(IDB_KEY);
+  localStorage.removeItem(KEY_KEY);
 }
 
 /**

@@ -253,7 +253,7 @@ export function renderSaveState(ctx: Ctx): HTMLElement {
   } else if (s.phase === "offline") {
     state = "local";
     text = "Saved on this phone · syncs when signal returns";
-  } else if (s.phase === "error") {
+  } else if (s.phase === "error" || s.phase === "rejected") {
     state = "local";
     text = "Saved on this phone, not synced yet";
   } else if (s.pending > 0 || s.phase === "syncing") {

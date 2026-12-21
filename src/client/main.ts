@@ -1,7 +1,7 @@
 import { emptyState } from "../shared/types.ts";
 import { hasPendingChanges } from "../shared/sync.ts";
 import { badgeTitle } from "../shared/badges.ts";
-import { clearAuthKey, clearAuthKeyAndVault, clearLocalData, currentMonth, derive, getAuthKey, loadSeenBadges, recoverAuthKey, requestPersistence, saveSeenBadges, Store, setAuthKey, todayKey } from "./store.ts";
+import { clearAuthKeyAndVault, clearLocalData, currentMonth, derive, getAuthKey, loadSeenBadges, recoverAuthKey, requestPersistence, saveSeenBadges, Store, setAuthKey, todayKey } from "./store.ts";
 import { SyncEngine, type SyncStatus } from "./sync.ts";
 import { checkKey } from "./api.ts";
 import { animateSheetOut, bindSheetDrag, downloadFile, h, icon, reducedMotion, toast } from "./ui.ts";
@@ -37,7 +37,7 @@ const app = () => document.getElementById("app") as HTMLElement;
 
 function syncPill(state: SyncStatus): HTMLElement {
   const pending = state.pending > 0;
-  const down = pending || state.phase === "offline" || state.phase === "error" || state.phase === "unauthorized";
+  const down = pending || state.phase === "offline" || state.phase === "error" || state.phase === "unauthorized" || state.phase === "rejected";
   const calm = !down && state.phase === "idle";
   const cls = `sync-pill${state.phase === "syncing" ? " is-syncing" : ""}${down ? " is-pending" : ""}${calm ? " is-calm" : ""}`;
   return h(
@@ -321,15 +321,14 @@ const actions: Actions = {
     ui.settingsOpen = false;
     clearLocalData();
     store.state = emptyState();
-    render();
     await clearAuthKeyAndVault();
+    render(); // only now is the key gone, so this paints the unlock screen
   },
   reenterKey() {
-    clearAuthKey();
     ui.settingsOpen = false;
     ui.draft = null;
     ui.authError = "";
-    render();
+    void clearAuthKeyAndVault().then(() => render());
   },
   async unlock(key) {
     ui.authBusy = true;
