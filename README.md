@@ -15,7 +15,7 @@ survives a rain check, countries collect over time, badges stack for years.
 npm install
 npm run typecheck          # tsc --noEmit
 npm test                   # unit suite (node:test on .ts)
-npm run test:integration   # spawns local sqld, drives the real Worker fetch handler
+npm run test:integration   # spawns turso dev (local sqld), drives the real Worker fetch handler
 npm run build              # dist/: app.js, styles.css, icons, sw.js (versioned)
 npm run migrate            # applies migrations/*.sql to TURSO_URL with TURSO_TOKEN
 npm run deploy:preview     # wrangler versions upload
