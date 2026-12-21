@@ -80,10 +80,11 @@ export function cleanPlace(raw: unknown): Place | null {
   return { id, country, city, deleted, createdAt, updatedAt: Math.max(updatedAt, createdAt) };
 }
 
-export function cleanRain(raw: unknown): RainCheck | null {
+export function cleanRain(raw: unknown, today: string): RainCheck | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
-  const date = typeof r.date === "string" && isValidDate(r.date) && weekday(r.date) <= 5 ? r.date : null;
+  const weekdaysOnly = typeof r.date === "string" && isValidDate(r.date) && weekday(r.date) <= 5;
+  const date = weekdaysOnly && (today as string) && (r.date as string) <= today ? (r.date as string) : null;
   const reason = cleanText(r.reason ?? "", LIMITS.reasonLen);
   const deleted = cleanFlag(r.deleted ?? 0);
   const createdAt = cleanTime(r.createdAt);
@@ -109,7 +110,7 @@ function cleanTextAllowEmpty(value: unknown, max: number): string | null {
   return value;
 }
 
-export function cleanChangeSet(raw: unknown): ChangeSet | null {
+export function cleanChangeSet(raw: unknown, today: string): ChangeSet | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const c = raw as Record<string, unknown>;
   const list = (v: unknown): unknown[] => (v === undefined || v === null ? [] : Array.isArray(v) ? v : [null] as unknown[]);
@@ -137,7 +138,7 @@ export function cleanChangeSet(raw: unknown): ChangeSet | null {
   }
   const rain: RainCheck[] = [];
   for (const r of rainRaw) {
-    const clean = cleanRain(r);
+    const clean = cleanRain(r, today);
     if (!clean) return null;
     rain.push(clean);
   }
@@ -163,11 +164,11 @@ export function cleanCursors(raw: unknown): Cursors | null {
   return { runs, places, rain, settings };
 }
 
-export function cleanSyncRequest(raw: unknown): SyncRequest | null {
+export function cleanSyncRequest(raw: unknown, today: string): SyncRequest | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
   const since = cleanCursors(r.since);
-  const changes = r.changes === undefined ? { runs: [], places: [], rain: [], settings: [] } : cleanChangeSet(r.changes);
+  const changes = r.changes === undefined ? { runs: [], places: [], rain: [], settings: [] } : cleanChangeSet(r.changes, today);
   if (!since || !changes) return null;
   return { since, changes };
 }

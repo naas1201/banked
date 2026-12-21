@@ -1,5 +1,6 @@
 import { dbFor, syncRequest } from "./db.ts";
 import { LIMITS, cleanSyncRequest } from "../shared/validate.ts";
+import { dateInZone } from "../shared/dates.ts";
 
 export type Env = {
   ASSETS?: { fetch: (req: Request) => Promise<Response> };
@@ -75,6 +76,7 @@ async function authorized(req: Request, env: Env, now: number): Promise<{ ok: bo
     noteFailure(ip, now);
     return { ok: false, status: 401 };
   }
+  failures.delete(ip); // a good key clears that address's failure count
   return { ok: true, status: 200 };
 }
 
@@ -88,6 +90,7 @@ export async function handle(req: Request, env: Env, now: number = Date.now()): 
   }
 
   if (path === "/api/health") {
+    if (req.method === "HEAD") return new Response(null, { status: 200, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });
     if (req.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
     return json({ ok: true, app: "banked", time: now });
   }
@@ -104,11 +107,12 @@ export async function handle(req: Request, env: Env, now: number = Date.now()): 
   if (Number.isFinite(declared) && declared > LIMITS.bodyBytes) return json({ error: "too_large" }, 413);
   let text: string;
   try {
-    text = await req.text();
+    const body = await req.arrayBuffer();
+    if (body.byteLength > LIMITS.bodyBytes) return json({ error: "too_large" }, 413);
+    text = new TextDecoder().decode(body);
   } catch {
     return json({ error: "unreadable" }, 400);
   }
-  if (text.length > LIMITS.bodyBytes) return json({ error: "too_large" }, 413);
 
   let raw: unknown;
   try {
@@ -116,7 +120,8 @@ export async function handle(req: Request, env: Env, now: number = Date.now()): 
   } catch {
     return json({ error: "invalid_json" }, 400);
   }
-  const parsed = cleanSyncRequest(raw);
+  // A rain check may not excuse a day that has not started yet for the owner (Asia/Manila).
+  const parsed = cleanSyncRequest(raw, dateInZone(now, "Asia/Manila"));
   if (!parsed) return json({ error: "invalid_body" }, 400);
 
   const db = dbFor(env);

@@ -2,7 +2,6 @@ import type { Ctx } from "../ctx.ts";
 import { animateNumber, createRing, h, icon, reducedMotion } from "../ui.ts";
 import { estimateKm, formatDuration, medianPace, placeUsage } from "../../shared/stats.ts";
 import { dayLabel, relativeDayLabel, weekday } from "../../shared/dates.ts";
-import { todayKey } from "../store.ts";
 
 function dotRow(ctx: Ctx): HTMLElement {
   const row = h("div", { class: "dots", "aria-label": "weekdays this week" });
@@ -272,5 +271,4 @@ export function afterHome(ctx: Ctx, root: HTMLElement): void {
       flight.onfinish = () => chip.remove();
     }
   }
-  void todayKey;
 }

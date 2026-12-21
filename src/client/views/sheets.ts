@@ -271,7 +271,7 @@ function syncLine(ctx: Ctx): string {
   const s = ctx.ui.sync;
   if (s.phase === "syncing") return "Syncing…";
   if (s.phase === "offline") return "Offline. Changes stay on this phone.";
-  if (s.phase === "unauthorized") return "Key rejected. Unlock this device again.";
+  if (s.phase === "unauthorized") return "Key rejected. Enter the new key.";
   if (s.phase === "error") return "Server unreachable. Will retry.";
   if (!s.lastAt) return "Not synced yet";
   const secs = Math.max(0, Math.round((Date.now() - s.lastAt) / 1000));
@@ -344,6 +344,9 @@ function settingsSheet(ctx: Ctx): HTMLElement {
       ),
       h("button", { type: "button", class: "icon-btn small", "aria-label": "Sync now", onclick: () => ctx.actions.syncNow() }, icon("cloudUp", 18, 1.9)),
     ),
+    ctx.ui.sync.phase === "unauthorized"
+      ? h("button", { type: "button", class: "secondary", onclick: () => ctx.actions.reenterKey() }, "Enter new key (keeps local runs)")
+      : null,
   );
 
   return h(

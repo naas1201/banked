@@ -7,8 +7,8 @@ import { checkKey } from "./api.ts";
 import { animateSheetOut, bindSheetDrag, downloadFile, h, icon, reducedMotion, toast } from "./ui.ts";
 import type { Actions, Ctx, Draft, Ui } from "./ctx.ts";
 import { renderHome, afterHome } from "./views/home.ts";
-import { renderCalendar, afterCalendar } from "./views/calendar.ts";
-import { renderBadges, afterBadges } from "./views/badges.ts";
+import { renderCalendar } from "./views/calendar.ts";
+import { renderBadges } from "./views/badges.ts";
 import { renderAuth } from "./views/auth.ts";
 import { renderTabbar } from "./views/tabbar.ts";
 import { renderSheets } from "./views/sheets.ts";
@@ -16,7 +16,6 @@ import { renderSheets } from "./views/sheets.ts";
 const store = new Store();
 const sync = new SyncEngine(store);
 let suspended = false;
-let rendered = false;
 
 const ui: Ui = {
   tab: "home",
@@ -324,6 +323,13 @@ const actions: Actions = {
     ui.settingsOpen = false;
     render();
   },
+  reenterKey() {
+    clearAuthKey();
+    ui.settingsOpen = false;
+    ui.draft = null;
+    ui.authError = "";
+    render();
+  },
   async unlock(key) {
     ui.authBusy = true;
     ui.authError = "";
@@ -353,7 +359,6 @@ function render(opts: { keepScroll?: boolean } = {}): void {
   const ctx = makeCtx(today);
   const root = app();
   const scrollY = window.scrollY;
-  rendered = true;
 
   if (!getAuthKey()) {
     document.body.classList.remove("no-scroll");
@@ -386,8 +391,6 @@ function render(opts: { keepScroll?: boolean } = {}): void {
   document.body.classList.toggle("no-scroll", !!overlay);
 
   if (ui.tab === "home") afterHome(ctx, view);
-  else if (ui.tab === "calendar") afterCalendar(ctx, view);
-  else afterBadges(ctx, view);
 
   ui.enter = false;
   ui.anim = null;
@@ -432,7 +435,6 @@ function boot(): void {
       });
     });
   }
-  void rendered;
 }
 
 boot();

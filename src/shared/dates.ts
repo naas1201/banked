@@ -54,17 +54,29 @@ export function scheduledDays(s: string): string[] {
   return [0, 1, 2, 3, 4].map((i) => addDays(mon, i));
 }
 
-/** ISO week key, e.g. 2026-W51 (weeks belong to the year of their Thursday). */
+/** ISO 8601 week key, e.g. 2026-W53: weeks belong to the year of their Thursday. */
 export function weekKey(s: string): string {
-  const mon = weekStart(s);
-  const thu = addDays(mon, 3);
-  return `${thu.slice(0, 4)}-W${String(isoWeekNumber(mon)).padStart(2, "0")}`;
+  const thu = addDays(weekStart(s), 3);
+  const year = thu.slice(0, 4);
+  const week = Math.floor(diffDays(thu, `${year}-01-01`) / 7) + 1;
+  return `${year}-W${String(week).padStart(2, "0")}`;
 }
 
 export function isoWeekNumber(s: string): number {
-  const mon = weekStart(s);
-  const jan4 = `${mon.slice(0, 4)}-01-04`;
-  return Math.floor(diffDays(mon, weekStart(jan4)) / 7) + 1;
+  const thu = addDays(weekStart(s), 3);
+  return Math.floor(diffDays(thu, `${thu.slice(0, 4)}-01-01`) / 7) + 1;
+}
+
+/** Calendar date (YYYY-MM-DD) of an instant in a named IANA zone. */
+export function dateInZone(nowMs: number, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(nowMs));
+  const pick = (type: string): string => parts.find((p) => p.type === type)?.value ?? "";
+  return `${pick("year")}-${pick("month")}-${pick("day")}`;
 }
 
 export function monthKey(s: string): string {
@@ -99,7 +111,6 @@ export function monthWeekdayGrid(key: string): (string | null)[][] {
   const start = monthStart(key);
   const total = daysInMonth(key);
   const rows: (string | null)[][] = [];
-  let cursor = start;
   const last = addDays(start, total - 1);
   // walk back to the Monday of the first week
   let mon = weekStart(start);
@@ -118,8 +129,6 @@ export function monthWeekdayGrid(key: string): (string | null)[][] {
     if (any) rows.push(row);
     mon = addDays(mon, 7);
   }
-  cursor = start;
-  void cursor;
   return rows;
 }
 
@@ -128,11 +137,6 @@ export function localDateOf(d: Date): string {
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
-}
-
-export function dayNumberLabel(s: string): string {
-  const [y, m, d] = s.split("-").map(Number);
-  return `${d}/${m}`;
 }
 
 export function monthLabel(key: string): string {
@@ -148,11 +152,6 @@ export function weekdayShort(s: string): string {
 export function dayLabel(s: string): string {
   const d = parseInt(s.slice(8, 10), 10);
   return `${weekdayShort(s)} ${d} ${MONTHS[parseInt(s.slice(5, 7), 10) - 1]}`;
-}
-
-/** "Mon 21 Dec 2026" */
-export function dayLabelWithYear(s: string): string {
-  return `${dayLabel(s)} ${s.slice(0, 4)}`;
 }
 
 export function relativeDayLabel(s: string, today: string): string {

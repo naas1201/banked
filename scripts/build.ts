@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { cpSync, createReadStream, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 
@@ -10,7 +10,7 @@ async function main(): Promise<void> {
   rmSync(DIST, { recursive: true, force: true });
   mkdirSync(DIST, { recursive: true });
 
-  const result = await build({
+  await build({
     entryPoints: [join(ROOT, "src/client/main.ts")],
     bundle: true,
     format: "esm",
@@ -19,7 +19,6 @@ async function main(): Promise<void> {
     legalComments: "none",
     outfile: join(DIST, "app.js"),
     logLevel: "warning",
-    metafile: true,
   });
 
   cpSync(join(ROOT, "src/client/styles.css"), join(DIST, "styles.css"));
@@ -43,8 +42,6 @@ async function main(): Promise<void> {
   console.log(`  app.js     ${(bytes("app.js") / 1024).toFixed(1)} kB`);
   console.log(`  styles.css ${(bytes("styles.css") / 1024).toFixed(1)} kB`);
   console.log(`  index.html ${(bytes("index.html") / 1024).toFixed(1)} kB`);
-  void result;
-  void createReadStream;
 }
 
 await main();

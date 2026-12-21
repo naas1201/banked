@@ -60,6 +60,7 @@ export type Actions = {
   exportData(): void;
   eraseLocal(): void;
   unlock(key: string): Promise<void>;
+  reenterKey(): void;
 };
 
 export type Ctx = {

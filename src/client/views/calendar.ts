@@ -1,7 +1,7 @@
 import type { Ctx } from "../ctx.ts";
 import { h, icon } from "../ui.ts";
 import { monthSummary, monthlyMinutes } from "../../shared/stats.ts";
-import { monthKey, monthLabel, monthStart, monthWeekdayGrid, nextMonth, prevMonth, weekday } from "../../shared/dates.ts";
+import { monthKey, monthLabel, monthWeekdayGrid, nextMonth, prevMonth, weekday } from "../../shared/dates.ts";
 
 const WEEKDAY_HEADS = ["Mon", "Tue", "Wed", "Thu", "Fri"];
 const MONTH_INITIALS = ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"];
@@ -119,8 +119,4 @@ export function renderCalendar(ctx: Ctx): HTMLElement {
       chart,
     ),
   );
-}
-
-export function afterCalendar(_ctx: Ctx, _root: HTMLElement): void {
-  void monthStart;
 }

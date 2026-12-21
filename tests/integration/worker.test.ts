@@ -37,8 +37,10 @@ async function waitForServer(): Promise<void> {
   throw new Error("turso dev did not start");
 }
 
-function call(path: string, init: RequestInit = {}, e: Env = env): Promise<Response> {
-  return handle(new Request(`https://app.test${path}`, init), e, 1_800_000_000_000);
+function call(path: string, init: RequestInit = {}, e: Env = env, ip = "198.51.100.1"): Promise<Response> {
+  const headers = new Headers(init.headers ?? {});
+  if (!headers.has("cf-connecting-ip")) headers.set("cf-connecting-ip", ip);
+  return handle(new Request(`https://app.test${path}`, { ...init, headers }), e, 1_800_000_000_000);
 }
 
 const syncBody = (since: Record<string, number>, changes: Record<string, unknown[]> = {}) =>
@@ -110,6 +112,8 @@ after(async () => {
 });
 
 test("health answers without a key", async () => {
+  const head = await call("/api/health", { method: "HEAD" });
+  assert.equal(head.status, 200);
   const res = await call("/api/health");
   assert.equal(res.status, 200);
   const body = (await res.json()) as { ok: boolean; app: string };
@@ -211,6 +215,7 @@ test("malformed requests are refused before touching the database", async () => 
     ["bad minutes", syncBody({}, { runs: [{ ...run1, minutes: 0 }] })],
     ["bad date", syncBody({}, { runs: [{ ...run1, date: "2026-02-30" }] })],
     ["weekend rain check", syncBody({}, { rain: [{ date: "2026-11-07", reason: "", deleted: 0, createdAt: 1, updatedAt: 1 }] })],
+    ["future rain check", syncBody({}, { rain: [{ date: "2099-01-02", reason: "", deleted: 0, createdAt: 1, updatedAt: 1 }] })],
     ["negative cursor", JSON.stringify({ since: { runs: -5 }, changes: {} })],
     ["wrong content", "[]"],
   ];
@@ -230,6 +235,36 @@ test("routes: 405 on wrong verb, 404 on unknown, db unconfigured is 503", async 
   assert.equal((await call("/api/health", { method: "POST" })).status, 405);
   assert.equal((await call("/api/unknown", { method: "POST", headers })).status, 404);
   assert.equal((await call("/api/sync", { method: "POST", headers, body: syncBody({}) }, { ...env, TURSO_URL: "" })).status, 503);
+});
+
+test("a body over the byte cap is refused with 413", async () => {
+  const headers = { authorization: `Bearer ${UNLOCK}`, "content-type": "application/json" };
+  const big = JSON.stringify({ since: {}, changes: {}, pad: "x".repeat(2_100_000) });
+  const res = await call("/api/sync", { method: "POST", headers, body: big });
+  assert.equal(res.status, 413);
+  assert.deepEqual(await res.json(), { error: "too_large" });
+});
+
+test("thirty bad keys from one address lock that address out, a good key clears the count", async () => {
+  const throttledIp = "198.51.100.77";
+  for (let i = 0; i < 30; i++) {
+    const res = await call("/api/auth", { method: "POST", headers: { authorization: "Bearer " + "w".repeat(40) } }, env, throttledIp);
+    assert.equal(res.status, 401);
+  }
+  const locked = await call("/api/auth", { method: "POST", headers: { authorization: `Bearer ${UNLOCK}` } }, env, throttledIp);
+  assert.equal(locked.status, 429);
+  assert.deepEqual(await locked.json(), { error: "too_many_attempts" });
+
+  const cleanIp = "198.51.100.88";
+  for (let i = 0; i < 5; i++) {
+    await call("/api/auth", { method: "POST", headers: { authorization: "Bearer " + "v".repeat(40) } }, env, cleanIp);
+  }
+  const ok = await call("/api/auth", { method: "POST", headers: { authorization: `Bearer ${UNLOCK}` } }, env, cleanIp);
+  assert.equal(ok.status, 200);
+  for (let i = 0; i < 25; i++) {
+    const again = await call("/api/auth", { method: "POST", headers: { authorization: "Bearer " + "u".repeat(40) } }, env, cleanIp);
+    assert.equal(again.status, 401, "the successful auth reset the failure count for this address");
+  }
 });
 
 test("auth endpoint confirms a key and rejects a wrong one", async () => {

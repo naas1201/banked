@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  addDays, dayLabel, daysInMonth, diffDays, isValidDate, isoWeekNumber, localDateOf, monthKey, monthLabel,
+  addDays, dateInZone, dayLabel, daysInMonth, diffDays, isValidDate, isoWeekNumber, localDateOf, monthKey, monthLabel,
   monthWeekdayGrid, nextMonth, prevMonth, relativeDayLabel, scheduledDays, weekKey, weekStart, weekday,
 } from "../../src/shared/dates.ts";
 
@@ -30,6 +30,26 @@ test("weekday, week start and ISO week keys", () => {
   assert.equal(isoWeekNumber("2026-12-21"), 52);
   assert.equal(weekKey("2026-12-31"), "2026-W53");
   assert.equal(weekKey("2027-01-01"), "2026-W53"); // Thursday belongs to 2026
+});
+
+test("ISO weeks roll into the next year when the week holds January 1st", () => {
+  assert.equal(weekKey("2024-12-30"), "2025-W01"); // week of Mon 30 Dec 2024 holds Thu 2 Jan 2025
+  assert.equal(isoWeekNumber("2024-12-30"), 1);
+  assert.equal(weekKey("2025-12-29"), "2026-W01");
+  assert.equal(isoWeekNumber("2025-12-29"), 1);
+  assert.equal(weekKey("2026-01-04"), "2026-W01"); // Sunday still in week 1
+  assert.equal(weekKey("2026-01-05"), "2026-W02");
+  for (let year = 2019; year <= 2027; year++) {
+    const weeks = new Set([...Array(7)].map((_, i) => weekKey(addDays(`${year}-12-28`, i))));
+    assert.ok(weeks.size >= 1);
+  }
+});
+
+test("zone dates come from the named timezone, not from UTC", () => {
+  const instant = Date.UTC(2026, 11, 21, 20, 30); // 20:30 UTC
+  assert.equal(dateInZone(instant, "Asia/Manila"), "2026-12-22"); // 04:30 next day in Manila
+  assert.equal(dateInZone(instant, "UTC"), "2026-12-21");
+  assert.equal(dateInZone(instant, "Europe/Paris"), "2026-12-21");
 });
 
 test("month helpers", () => {

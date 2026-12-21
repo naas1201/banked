@@ -169,5 +169,3 @@ export function renderBadges(ctx: Ctx): HTMLElement {
     seasonCard,
   );
 }
-
-export function afterBadges(_ctx: Ctx, _root: HTMLElement): void {}

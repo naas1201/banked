@@ -219,10 +219,6 @@ export function animateSheetOut(el: HTMLElement, done: () => void): void {
   window.setTimeout(finish, 320);
 }
 
-export function haptic(): void {
-  // iOS Safari has no vibrate API; the visual press state carries the feedback.
-}
-
 export function downloadFile(name: string, content: string, type = "application/json"): void {
   const blob = new Blob([content], { type });
   const url = URL.createObjectURL(blob);

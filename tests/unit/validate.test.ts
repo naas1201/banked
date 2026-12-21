@@ -60,11 +60,25 @@ test("unknown fields are dropped", () => {
   assert.equal("owner" in cleaned, false);
 });
 
+const TODAY = "2026-11-10";
+
+test("rain checks are weekday-only, bounded and never in the future", () => {
+  const row = (date: string) => ({ date, reason: "", deleted: 0, createdAt: 1, updatedAt: 1 });
+  assert.equal(cleanRain(row("2026-11-10"), TODAY)?.date, "2026-11-10"); // today is allowed
+  assert.equal(cleanRain(row("2026-11-09"), TODAY)?.date, "2026-11-09"); // retroactive is allowed
+  assert.equal(cleanRain(row("2026-11-11"), TODAY), null); // tomorrow is refused
+  assert.equal(cleanRain(row("2099-01-02"), TODAY), null);
+  const changeSet = cleanChangeSet({ rain: [row("2026-11-12")] }, TODAY);
+  assert.equal(changeSet, null);
+  const request = cleanSyncRequest({ since: {}, changes: { rain: [row("2026-11-12")] } }, TODAY);
+  assert.equal(request, null);
+});
+
 test("rain checks are weekday-only and bounded", () => {
-  assert.equal(cleanRain({ date: "2026-11-07", reason: "", deleted: 0, createdAt: 1, updatedAt: 1 }), null); // Saturday
-  assert.equal(cleanRain({ date: "2026-11-08", reason: "", deleted: 0, createdAt: 1, updatedAt: 1 }), null); // Sunday
-  assert.equal(cleanRain({ date: "2026-11-06", reason: "travel", deleted: 0, createdAt: 1, updatedAt: 1 })?.reason, "travel");
-  assert.equal(cleanRain({ date: "2026-11-06", reason: "x".repeat(141), deleted: 0, createdAt: 1, updatedAt: 1 }), null);
+  assert.equal(cleanRain({ date: "2026-11-07", reason: "", deleted: 0, createdAt: 1, updatedAt: 1 }, TODAY), null); // Saturday
+  assert.equal(cleanRain({ date: "2026-11-08", reason: "", deleted: 0, createdAt: 1, updatedAt: 1 }, TODAY), null); // Sunday
+  assert.equal(cleanRain({ date: "2026-11-06", reason: "travel", deleted: 0, createdAt: 1, updatedAt: 1 }, TODAY)?.reason, "travel");
+  assert.equal(cleanRain({ date: "2026-11-06", reason: "x".repeat(141), deleted: 0, createdAt: 1, updatedAt: 1 }, TODAY), null);
 });
 
 test("places need a country and a city, trimmed", () => {
@@ -83,20 +97,20 @@ test("settings keys and values are constrained", () => {
 });
 
 test("change sets reject wrong shapes and oversized batches", () => {
-  assert.equal(cleanChangeSet({ runs: "not-an-array" }), null);
-  assert.equal(cleanChangeSet({ runs: [run({ minutes: -5 })] }), null);
-  const ok = cleanChangeSet({ runs: [run()], places: [], rain: [], settings: [] });
+  assert.equal(cleanChangeSet({ runs: "not-an-array" }, TODAY), null);
+  assert.equal(cleanChangeSet({ runs: [run({ minutes: -5 })] }, TODAY), null);
+  const ok = cleanChangeSet({ runs: [run()], places: [], rain: [], settings: [] }, TODAY);
   assert.equal(ok?.runs.length, 1);
-  const request = cleanSyncRequest({ since: { runs: 5, places: 0, rain: 0, settings: 0 }, changes: { runs: [] } });
+  const request = cleanSyncRequest({ since: { runs: 5, places: 0, rain: 0, settings: 0 }, changes: { runs: [] } }, TODAY);
   assert.deepEqual(request?.since, { runs: 5, places: 0, rain: 0, settings: 0 });
-  assert.equal(cleanSyncRequest({ since: { runs: -1 } }), null);
-  assert.equal(cleanSyncRequest({ since: { runs: "5" } }), null);
-  assert.equal(cleanSyncRequest({ since: 0, changes: [] }), null);
-  const noChanges = cleanSyncRequest({ since: {} });
+  assert.equal(cleanSyncRequest({ since: { runs: -1 } }, TODAY), null);
+  assert.equal(cleanSyncRequest({ since: { runs: "5" } }, TODAY), null);
+  assert.equal(cleanSyncRequest({ since: 0, changes: [] }, TODAY), null);
+  const noChanges = cleanSyncRequest({ since: {} }, TODAY);
   assert.equal(noChanges?.changes.runs.length, 0);
-  assert.equal(cleanSyncRequest([]), null);
-  assert.equal(cleanSyncRequest({ since: [], changes: {} }), null);
-  assert.equal(cleanChangeSet([]), null);
+  assert.equal(cleanSyncRequest([], TODAY), null);
+  assert.equal(cleanSyncRequest({ since: [], changes: {} }, TODAY), null);
+  assert.equal(cleanChangeSet([], TODAY), null);
 });
 
 test("cleanText collapses whitespace and rejects control characters", () => {
