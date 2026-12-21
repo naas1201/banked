@@ -269,47 +269,61 @@ function openVault(): Promise<IDBDatabase | null> {
 async function vaultGet(key: string): Promise<string | null> {
   const db = await openVault();
   if (!db) return null;
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(IDB_STORE, "readonly");
-      const req = tx.objectStore(IDB_STORE).get(key);
-      req.onsuccess = () => resolve(typeof req.result === "string" ? req.result : null);
-      req.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
+  try {
+    return await new Promise<string | null>((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, "readonly");
+        const req = tx.objectStore(IDB_STORE).get(key);
+        req.onsuccess = () => resolve(typeof req.result === "string" ? req.result : null);
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+  } finally {
+    db.close();
+  }
 }
 
 async function vaultPut(key: string, value: string): Promise<void> {
   const db = await openVault();
   if (!db) return;
-  await new Promise<void>((resolve) => {
-    try {
-      const tx = db.transaction(IDB_STORE, "readwrite");
-      tx.objectStore(IDB_STORE).put(value, key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-      tx.onabort = () => resolve();
-    } catch {
-      resolve();
-    }
-  });
+  try {
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).put(value, key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+        tx.onabort = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  } finally {
+    db.close();
+  }
 }
 
 async function vaultDelete(key: string): Promise<void> {
   const db = await openVault();
   if (!db) return;
-  await new Promise<void>((resolve) => {
-    try {
-      const tx = db.transaction(IDB_STORE, "readwrite");
-      tx.objectStore(IDB_STORE).delete(key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    } catch {
-      resolve();
-    }
-  });
+  try {
+    await new Promise<void>((resolve) => {
+      const done = (): void => resolve();
+      try {
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).delete(key);
+        tx.oncomplete = done;
+        tx.onerror = done;
+        tx.onabort = done;
+      } catch {
+        done();
+      }
+    });
+  } finally {
+    db.close();
+  }
 }
 
 /** Ask the browser to keep this origin's storage without evicting it. */
@@ -342,6 +356,12 @@ export function setAuthKey(key: string): void {
 export function clearAuthKey(): void {
   localStorage.removeItem(KEY_KEY);
   void vaultDelete(IDB_KEY);
+}
+
+/** Same as clearAuthKey but waits for the IndexedDB mirror to be gone (used when erasing data). */
+export async function clearAuthKeyAndVault(): Promise<void> {
+  localStorage.removeItem(KEY_KEY);
+  await vaultDelete(IDB_KEY);
 }
 
 /**

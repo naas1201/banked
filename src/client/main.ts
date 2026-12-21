@@ -1,7 +1,7 @@
 import { emptyState } from "../shared/types.ts";
 import { hasPendingChanges } from "../shared/sync.ts";
 import { badgeTitle } from "../shared/badges.ts";
-import { clearAuthKey, clearLocalData, currentMonth, derive, getAuthKey, loadSeenBadges, recoverAuthKey, requestPersistence, saveSeenBadges, Store, setAuthKey, todayKey } from "./store.ts";
+import { clearAuthKey, clearAuthKeyAndVault, clearLocalData, currentMonth, derive, getAuthKey, loadSeenBadges, recoverAuthKey, requestPersistence, saveSeenBadges, Store, setAuthKey, todayKey } from "./store.ts";
 import { SyncEngine, type SyncStatus } from "./sync.ts";
 import { checkKey } from "./api.ts";
 import { animateSheetOut, bindSheetDrag, downloadFile, h, icon, reducedMotion, toast } from "./ui.ts";
@@ -309,19 +309,20 @@ const actions: Actions = {
     downloadFile(`banked-${todayKey()}.json`, store.exportJson());
     toast("Export ready");
   },
-  eraseLocal() {
+  async eraseLocal() {
     if (!ui.eraseArmed) {
       ui.eraseArmed = true;
       render({ keepScroll: true });
       return;
     }
-    clearLocalData();
-    clearAuthKey();
-    store.state = emptyState();
     ui.eraseArmed = false;
+    sync.reset(); // an in-flight response must not write the erased data back
     ui.draft = null;
     ui.settingsOpen = false;
+    clearLocalData();
+    store.state = emptyState();
     render();
+    await clearAuthKeyAndVault();
   },
   reenterKey() {
     clearAuthKey();

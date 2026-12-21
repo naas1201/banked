@@ -24,6 +24,7 @@ export class SyncEngine {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private inFlight = false;
   private attempts = 0;
+  private epoch = 0;
   private subs = new Set<(s: SyncStatus) => void>();
 
   private store: Store;
@@ -47,6 +48,18 @@ export class SyncEngine {
     for (const fn of this.subs) fn(this.status);
   }
 
+  /** Abandon any in-flight exchange and every queued retry (used when the phone's copy is erased). */
+  reset(): void {
+    this.epoch += 1;
+    this.attempts = 0;
+    this.inFlight = false;
+    if (this.timer !== null) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    this.publish("idle");
+  }
+
   request(delay = 350): void {
     if (!getAuthKey()) return;
     if (this.timer !== null) clearTimeout(this.timer);
@@ -59,10 +72,12 @@ export class SyncEngine {
   async run(): Promise<void> {
     if (this.inFlight || !getAuthKey()) return;
     this.inFlight = true;
+    const epoch = this.epoch;
     const before = signature(this.store);
     this.publish("syncing");
     try {
       const response = await pushPull({ since: this.store.state.since, changes: collectChanges(this.store.state) });
+      if (epoch !== this.epoch) return; // erased while the response was in flight: drop it
       const next = applyServerResponse(this.store.state, response);
       next.lastSyncAt = Date.now();
       this.store.replace(next);
@@ -72,10 +87,15 @@ export class SyncEngine {
       const after = signature(this.store);
       if (after !== before && hasPendingChanges(this.store.state)) this.request(600);
     } catch (err) {
+      if (epoch !== this.epoch) return;
       const offline = typeof navigator !== "undefined" && navigator.onLine === false;
-      const unauthorized = err instanceof ApiError && err.status === 401;
+      const status = err instanceof ApiError ? err.status : 0;
+      const unauthorized = status === 401;
+      // A permanent refusal (bad body, too large) will not fix itself by retrying; wait for the
+      // next change or trigger instead of hammering every minute.
+      const permanent = status >= 400 && status < 500 && status !== 401 && status !== 429;
       this.publish(unauthorized ? "unauthorized" : offline ? "offline" : "error");
-      if (!unauthorized) {
+      if (!unauthorized && !permanent) {
         this.attempts += 1;
         // While runs are waiting, keep trying for as long as the app is on screen:
         // signal comes and goes, and the queue drains on its own.
@@ -84,7 +104,7 @@ export class SyncEngine {
         if (waiting || (visible && this.attempts < 5)) this.request(backoffMs(this.attempts - 1));
       }
     } finally {
-      this.inFlight = false;
+      if (epoch === this.epoch) this.inFlight = false;
     }
   }
 }

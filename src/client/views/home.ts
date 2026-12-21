@@ -250,9 +250,12 @@ export function renderSaveState(ctx: Ctx): HTMLElement {
   if (s.phase === "unauthorized") {
     state = "warn";
     text = "Key rejected · open settings to enter it again";
-  } else if (s.phase === "offline" || s.phase === "error") {
+  } else if (s.phase === "offline") {
     state = "local";
     text = "Saved on this phone · syncs when signal returns";
+  } else if (s.phase === "error") {
+    state = "local";
+    text = "Saved on this phone, not synced yet";
   } else if (s.pending > 0 || s.phase === "syncing") {
     state = "saving";
     text = s.pending > 0 ? `Saving ${s.pending} change${s.pending === 1 ? "" : "s"}…` : "Saving…";
