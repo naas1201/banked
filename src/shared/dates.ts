@@ -25,7 +25,7 @@ function fromUtc(ms: number): string {
   return `${y}-${m}-${d}`;
 }
 
-export function parseDate(s: string): Date {
+function parseDate(s: string): Date {
   return new Date(toUtc(s));
 }
 
@@ -144,7 +144,7 @@ export function monthLabel(key: string): string {
   return `${MONTHS[m - 1]} ${y}`;
 }
 
-export function weekdayShort(s: string): string {
+function weekdayShort(s: string): string {
   return WEEKDAYS[parseDate(s).getUTCDay()];
 }
 

@@ -1,5 +1,5 @@
 import type { Place, RainCheck, Run } from "./types.ts";
-import { addDays, daysInMonth, monthKey, monthStart, weekStart, weekday } from "./dates.ts";
+import { addDays, monthKey, weekStart, weekday } from "./dates.ts";
 
 export type DayInfo = { minutes: number; runs: number; km: number; rain: boolean };
 export type DayIndex = Map<string, DayInfo>;

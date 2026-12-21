@@ -7,7 +7,6 @@ export const LIMITS = {
   noteLen: 140,
   nameLen: 60,
   reasonLen: 140,
-  settingKeyLen: 40,
   settingValueLen: 200,
   minutesMax: 1440,
   kmMax: 200,
@@ -19,7 +18,7 @@ export const LIMITS = {
 
 const CTRL = /[\u0000-\u001f\u007f]/;
 const ID_RE = /^[A-Za-z0-9_:.-]{1,64}$/;
-const KEY_RE = /^[a-z][a-z0-9_]{0,40}$/;
+const KEY_RE = /^[a-z][a-z0-9_]{0,39}$/;
 
 export function cleanText(value: unknown, max: number, min = 0): string | null {
   if (typeof value !== "string") return null;
@@ -151,7 +150,7 @@ export function cleanChangeSet(raw: unknown, today: string): ChangeSet | null {
   return { runs, places, rain, settings };
 }
 
-export function cleanCursors(raw: unknown): Cursors | null {
+function cleanCursors(raw: unknown): Cursors | null {
   if (raw === undefined || raw === null) return { runs: 0, places: 0, rain: 0, settings: 0 };
   if (typeof raw !== "object" || Array.isArray(raw)) return null;
   const c = raw as Record<string, unknown>;

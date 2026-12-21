@@ -6,7 +6,7 @@ import { medianPace } from "../../shared/stats.ts";
 
 const CHIPS = [30, 35, 40, 45];
 
-export function patchDraftNumbers(root: HTMLElement, minutes: string): void {
+function patchDraftNumbers(root: HTMLElement, minutes: string): void {
   const save = root.querySelector<HTMLElement>("#save-run");
   const editing = save?.dataset.editing === "1";
   if (save) save.textContent = editing ? "Save changes" : `Bank ${minutes || "?"} min`;

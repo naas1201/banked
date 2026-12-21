@@ -9,7 +9,7 @@ export function dbFor(env: DbEnv): Client | null {
   return createClient({ url: env.TURSO_URL, authToken: env.TURSO_TOKEN });
 }
 
-export async function applyChanges(db: Client, changes: ChangeSet): Promise<void> {
+async function applyChanges(db: Client, changes: ChangeSet): Promise<void> {
   const stmts: { sql: string; args: (string | number | null)[] }[] = [];
 
   for (const r of changes.runs) {
@@ -57,7 +57,7 @@ export async function applyChanges(db: Client, changes: ChangeSet): Promise<void
   if (stmts.length) await db.batch(stmts, "write");
 }
 
-export async function pullChanges(db: Client, since: Cursors): Promise<{ changes: ChangeSet; since: Cursors }> {
+async function pullChanges(db: Client, since: Cursors): Promise<{ changes: ChangeSet; since: Cursors }> {
   const changes = emptyChangeSet();
   const next: Cursors = { ...since };
 

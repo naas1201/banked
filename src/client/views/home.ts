@@ -1,6 +1,6 @@
 import type { Ctx } from "../ctx.ts";
 import { animateNumber, createRing, h, icon, reducedMotion } from "../ui.ts";
-import { estimateKm, formatDuration, medianPace, placeUsage } from "../../shared/stats.ts";
+import { estimateKm, formatDuration, medianPace } from "../../shared/stats.ts";
 import { dayLabel, relativeDayLabel, weekday } from "../../shared/dates.ts";
 
 function dotRow(ctx: Ctx): HTMLElement {
@@ -206,7 +206,6 @@ function recent(ctx: Ctx): HTMLElement {
     return section;
   }
   const list = h("div", { class: "card list" });
-  const usage = placeUsage(runs);
   for (const run of runs.slice(0, 5)) {
     const place = placeMap.get(run.placeId);
     list.appendChild(
@@ -231,7 +230,6 @@ function recent(ctx: Ctx): HTMLElement {
       ),
     );
   }
-  void usage;
   section.appendChild(list);
   return section;
 }

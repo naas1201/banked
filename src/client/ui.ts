@@ -26,7 +26,7 @@ export function h(tag: string, props: Record<string, unknown> = {}, ...children:
   return el;
 }
 
-export function append(parent: Node, children: Child[]): void {
+function append(parent: Node, children: Child[]): void {
   for (const child of children) {
     if (child === null || child === undefined || child === false) continue;
     if (Array.isArray(child)) {

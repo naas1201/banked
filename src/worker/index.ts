@@ -63,20 +63,20 @@ function noteFailure(ip: string, now: number): void {
 
 async function authorized(req: Request, env: Env, now: number): Promise<{ ok: boolean; status: number }> {
   const ip = clientIp(req);
-  if (throttled(ip, now)) return { ok: false, status: 429 };
+  const locked = throttled(ip, now);
+  const refuse = (): { ok: boolean; status: number } => {
+    if (!locked) noteFailure(ip, now);
+    return { ok: false, status: locked ? 429 : 401 };
+  };
   const header = req.headers.get("authorization") ?? "";
   const match = /^Bearer ([A-Za-z0-9_\-+/=]{16,200})$/.exec(header);
   const expected = (env.APP_TOKEN_HASH ?? "").toLowerCase();
-  if (!match || !/^[0-9a-f]{64}$/.test(expected)) {
-    noteFailure(ip, now);
-    return { ok: false, status: 401 };
-  }
+  if (!match || !/^[0-9a-f]{64}$/.test(expected)) return refuse();
   const actual = await sha256Hex(match[1]);
-  if (!constantTimeEqual(actual, expected)) {
-    noteFailure(ip, now);
-    return { ok: false, status: 401 };
-  }
-  failures.delete(ip); // a good key clears that address's failure count
+  if (!constantTimeEqual(actual, expected)) return refuse();
+  // The owner's own key keeps working even while the address is locked out (an attacker cannot
+  // present it), and a good key clears that address's failure count.
+  failures.delete(ip);
   return { ok: true, status: 200 };
 }
 

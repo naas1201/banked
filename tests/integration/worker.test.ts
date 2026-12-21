@@ -251,9 +251,14 @@ test("thirty bad keys from one address lock that address out, a good key clears 
     const res = await call("/api/auth", { method: "POST", headers: { authorization: "Bearer " + "w".repeat(40) } }, env, throttledIp);
     assert.equal(res.status, 401);
   }
-  const locked = await call("/api/auth", { method: "POST", headers: { authorization: `Bearer ${UNLOCK}` } }, env, throttledIp);
-  assert.equal(locked.status, 429);
-  assert.deepEqual(await locked.json(), { error: "too_many_attempts" });
+  const stillLocked = await call("/api/auth", { method: "POST", headers: { authorization: "Bearer " + "w".repeat(40) } }, env, throttledIp);
+  assert.equal(stillLocked.status, 429);
+  assert.deepEqual(await stillLocked.json(), { error: "too_many_attempts" });
+  // the owner's own key is still accepted while the address is locked out, and clears the count
+  const unlocked = await call("/api/auth", { method: "POST", headers: { authorization: `Bearer ${UNLOCK}` } }, env, throttledIp);
+  assert.equal(unlocked.status, 200);
+  const afterClear = await call("/api/auth", { method: "POST", headers: { authorization: "Bearer " + "w".repeat(40) } }, env, throttledIp);
+  assert.equal(afterClear.status, 401);
 
   const cleanIp = "198.51.100.88";
   for (let i = 0; i < 5; i++) {

@@ -148,7 +148,7 @@ export type FamilyView = {
 export type SeasonBadge = { id: string; year: number; title: string; earnedDate: string | null; count: number };
 export type BadgeSet = { families: FamilyView[]; seasons: SeasonBadge[]; earnedIds: string[] };
 
-export function earnedDateFor(history: Milestone[], metric: keyof Metrics, threshold: number): string | null {
+function earnedDateFor(history: Milestone[], metric: keyof Metrics, threshold: number): string | null {
   for (const h of history) if (h.metrics[metric] >= threshold) return h.date;
   return null;
 }
