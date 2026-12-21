@@ -1,0 +1,298 @@
+import { emptyDirty, emptyState, zeroCursors } from "../shared/types.ts";
+import type { LocalState, Place, RainCheck, Run } from "../shared/types.ts";
+import { placeId as placeIdFor, normalizePlaceName } from "../shared/places.ts";
+import { accountStart, buildDayIndex, computeStreak, liveRain, liveRuns, personalBests, placeUsage, totals, weekSummary, perfectWeeks } from "../shared/stats.ts";
+import { computeBadges } from "../shared/badges.ts";
+import { localDateOf, monthKey } from "../shared/dates.ts";
+
+const STATE_KEY = "banked.state.v1";
+const KEY_KEY = "banked.key";
+const SEEN_KEY = "banked.seen";
+
+function nextStamp(prev: number): number {
+  const now = Date.now();
+  return now > prev ? now : prev + 1;
+}
+
+export class Store {
+  state: LocalState = emptyState();
+  private subs = new Set<() => void>();
+
+  load(): void {
+    try {
+      const raw = localStorage.getItem(STATE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Partial<LocalState>;
+      this.state = {
+        ...emptyState(),
+        ...parsed,
+        runs: Array.isArray(parsed.runs) ? parsed.runs : [],
+        places: Array.isArray(parsed.places) ? parsed.places : [],
+        rain: Array.isArray(parsed.rain) ? parsed.rain : [],
+        settings: parsed.settings ?? {},
+        settingStamps: parsed.settingStamps ?? {},
+        since: { ...zeroCursors(), ...(parsed.since ?? {}) },
+        dirty: { ...emptyDirty(), ...(parsed.dirty ?? {}) },
+      };
+    } catch {
+      this.state = emptyState();
+    }
+  }
+
+  persist(): void {
+    try {
+      localStorage.setItem(STATE_KEY, JSON.stringify(this.state));
+    } catch {
+      /* storage full or blocked: the server still holds the data */
+    }
+  }
+
+  subscribe(fn: () => void): () => void {
+    this.subs.add(fn);
+    return () => this.subs.delete(fn);
+  }
+
+  emit(): void {
+    this.persist();
+    for (const fn of this.subs) fn();
+  }
+
+  private dirty(table: "runs" | "places" | "rain" | "settings", id: string): void {
+    const list = this.state.dirty[table];
+    if (!list.includes(id)) list.push(id);
+  }
+
+  runs(): Run[] {
+    return liveRuns(this.state.runs);
+  }
+
+  rain(): RainCheck[] {
+    return liveRain(this.state.rain);
+  }
+
+  places(): Place[] {
+    return this.state.places.filter((p) => !p.deleted);
+  }
+
+  placeMap(): Map<string, Place> {
+    const map = new Map<string, Place>();
+    for (const p of this.places()) map.set(p.id, p);
+    return map;
+  }
+
+  setting(key: string, fallback: string): string {
+    const v = this.state.settings[key];
+    return v === undefined ? fallback : v;
+  }
+
+  goalMinutes(): number {
+    const n = parseInt(this.setting("goal_minutes", "150"), 10);
+    return Number.isFinite(n) && n >= 10 ? n : 150;
+  }
+
+  addRun(input: { date: string; minutes: number; km: number | null; placeId: string }): Run {
+    const now = Date.now();
+    const run: Run = {
+      id: crypto.randomUUID(),
+      date: input.date,
+      minutes: Math.round(input.minutes),
+      km: input.km,
+      placeId: input.placeId,
+      note: "",
+      deleted: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.state.runs.push(run);
+    this.dirty("runs", run.id);
+    this.rememberDefaults(run);
+    this.emit();
+    return run;
+  }
+
+  updateRun(id: string, patch: { date: string; minutes: number; km: number | null; placeId: string }): void {
+    const run = this.state.runs.find((r) => r.id === id && !r.deleted);
+    if (!run) return;
+    run.date = patch.date;
+    run.minutes = Math.round(patch.minutes);
+    run.km = patch.km;
+    run.placeId = patch.placeId;
+    run.updatedAt = nextStamp(run.updatedAt);
+    this.dirty("runs", run.id);
+    this.rememberDefaults(run);
+    this.emit();
+  }
+
+  deleteRun(id: string): void {
+    const run = this.state.runs.find((r) => r.id === id && !r.deleted);
+    if (!run) return;
+    run.deleted = 1;
+    run.updatedAt = nextStamp(run.updatedAt);
+    this.dirty("runs", run.id);
+    this.emit();
+  }
+
+  restoreRun(id: string): void {
+    const run = this.state.runs.find((r) => r.id === id && r.deleted);
+    if (!run) return;
+    run.deleted = 0;
+    run.updatedAt = nextStamp(run.updatedAt);
+    this.dirty("runs", id);
+    this.emit();
+  }
+
+  setRain(date: string, on: boolean): void {
+    const existing = this.state.rain.find((r) => r.date === date);
+    const now = Date.now();
+    if (existing) {
+      if ((existing.deleted === 0) === on) return;
+      existing.deleted = on ? 0 : 1;
+      existing.updatedAt = nextStamp(existing.updatedAt);
+      this.dirty("rain", date);
+      this.emit();
+      return;
+    }
+    if (!on) return;
+    const row: RainCheck = { date, reason: "", deleted: 0, createdAt: now, updatedAt: now };
+    this.state.rain.push(row);
+    this.dirty("rain", date);
+    this.emit();
+  }
+
+  hasRain(date: string): boolean {
+    return this.state.rain.some((r) => r.date === date && !r.deleted);
+  }
+
+  addPlace(countryRaw: string, cityRaw: string): { place?: Place; error?: string } {
+    const country = normalizePlaceName(countryRaw);
+    const city = normalizePlaceName(cityRaw);
+    if (!country || !city) return { error: "Country and city are both needed." };
+    const id = placeIdFor(country, city);
+    const existing = this.state.places.find((p) => p.id === id);
+    const now = Date.now();
+    if (existing && !existing.deleted) return { place: existing };
+    if (existing) {
+      existing.deleted = 0;
+      existing.country = country;
+      existing.city = city;
+      existing.updatedAt = nextStamp(existing.updatedAt);
+      this.dirty("places", id);
+      this.emit();
+      return { place: existing };
+    }
+    const place: Place = { id, country, city, deleted: 0, createdAt: now, updatedAt: now };
+    this.state.places.push(place);
+    this.dirty("places", id);
+    this.emit();
+    return { place };
+  }
+
+  removePlace(id: string): boolean {
+    const place = this.state.places.find((p) => p.id === id && !p.deleted);
+    if (!place) return false;
+    if ((placeUsage(this.state.runs).get(id)?.runs ?? 0) > 0) return false;
+    place.deleted = 1;
+    place.updatedAt = nextStamp(place.updatedAt);
+    this.dirty("places", id);
+    this.emit();
+    return true;
+  }
+
+  setSetting(key: string, value: string, emit = false): void {
+    if (this.state.settings[key] === value) return;
+    this.state.settings[key] = value;
+    this.state.settingStamps[key] = nextStamp(this.state.settingStamps[key] ?? 0);
+    this.dirty("settings", key);
+    if (emit) this.emit();
+  }
+
+  private rememberDefaults(run: Run): void {
+    this.setSetting("last_place_id", run.placeId);
+    this.setSetting("last_minutes", String(run.minutes));
+  }
+
+  /** Replace the whole state (used after a sync response) and notify. */
+  replace(next: LocalState): void {
+    this.state = next;
+    this.emit();
+  }
+
+  exportJson(): string {
+    return JSON.stringify(
+      {
+        exportedAt: new Date().toISOString(),
+        runs: this.state.runs,
+        places: this.state.places,
+        rain: this.state.rain,
+        settings: this.state.settings,
+      },
+      null,
+      2,
+    );
+  }
+}
+
+export function getAuthKey(): string | null {
+  try {
+    const v = localStorage.getItem(KEY_KEY);
+    return v && v.length >= 16 ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthKey(key: string): void {
+  localStorage.setItem(KEY_KEY, key);
+}
+
+export function clearAuthKey(): void {
+  localStorage.removeItem(KEY_KEY);
+}
+
+export function clearLocalData(): void {
+  localStorage.removeItem(STATE_KEY);
+  localStorage.removeItem(SEEN_KEY);
+}
+
+export function loadSeenBadges(): string[] {
+  try {
+    const raw = localStorage.getItem(SEEN_KEY);
+    const arr = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(arr) ? arr.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveSeenBadges(ids: string[]): void {
+  try {
+    localStorage.setItem(SEEN_KEY, JSON.stringify(ids.slice(-200)));
+  } catch {
+    /* ignore */
+  }
+}
+
+export type Derived = ReturnType<typeof derive>;
+
+export function derive(store: Store, today: string) {
+  const runs = store.runs();
+  const rain = store.rain();
+  const places = store.places();
+  const index = buildDayIndex(runs, rain);
+  const start = accountStart(runs, rain);
+  const streak = computeStreak(index, today, start);
+  const week = weekSummary(index, today, today, store.goalMinutes());
+  const total = totals(runs);
+  const perfectWeekStarts = perfectWeeks(index, today, start);
+  const pb = personalBests(runs);
+  const badges = computeBadges(runs, places, rain, today);
+  return { runs, rain, places, index, start, streak, week, total, pb, perfectWeekStarts, badges, today };
+}
+
+export function todayKey(): string {
+  return localDateOf(new Date());
+}
+
+export function currentMonth(): string {
+  return monthKey(todayKey());
+}

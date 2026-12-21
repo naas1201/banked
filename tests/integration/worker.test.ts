@@ -1,0 +1,255 @@
+import test, { after, before } from "node:test";
+import assert from "node:assert/strict";
+import { spawn, type ChildProcess } from "node:child_process";
+import { createServer } from "node:net";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createClient, type Client } from "@libsql/client/web";
+import { handle, type Env } from "../../src/worker/index.ts";
+import { splitStatements } from "../../scripts/sql.ts";
+
+let PORT = 0;
+let BASE = "";
+const UNLOCK = "only-locally-used-test-passphrase";
+const dir = mkdtempSync(join(tmpdir(), "banked-it-"));
+let server: ChildProcess;
+let dbUrl = "";
+let dbToken = "";
+let hash = "";
+let env: Env;
+let db: Client;
+
+async function waitForServer(): Promise<void> {
+  for (let i = 0; i < 100; i++) {
+    try {
+      const res = await fetch(`${BASE}/v2/pipeline`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ requests: [{ type: "execute", stmt: { sql: "select 1" } }] }),
+      });
+      if (res.status < 500) return;
+    } catch {
+      /* not up yet */
+    }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error("turso dev did not start");
+}
+
+function call(path: string, init: RequestInit = {}, e: Env = env): Promise<Response> {
+  return handle(new Request(`https://app.test${path}`, init), e, 1_800_000_000_000);
+}
+
+const syncBody = (since: Record<string, number>, changes: Record<string, unknown[]> = {}) =>
+  JSON.stringify({ since, changes: { runs: [], places: [], rain: [], settings: [], ...changes } });
+
+const run1 = {
+  id: "11111111-1111-4111-8111-111111111111",
+  date: "2026-11-09",
+  minutes: 35,
+  km: null,
+  placeId: "p_1234abcd",
+  note: "",
+  deleted: 0,
+  createdAt: 1000,
+  updatedAt: 2000,
+};
+
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  return port;
+}
+
+before(async () => {
+  PORT = await freePort();
+  BASE = `http://127.0.0.1:${PORT}`;
+  dbUrl = BASE;
+  const dbFile = join(dir, "banked.db");
+  server = spawn("turso", ["dev", "--db-file", dbFile, "--port", String(PORT)], { stdio: ["ignore", "pipe", "pipe"], detached: true });
+  let stderr = "";
+  server.stderr?.on("data", (chunk: Buffer) => { stderr += chunk.toString(); });
+  server.on("error", (err) => { stderr += String(err); });
+  try {
+    await waitForServer();
+  } catch (err) {
+    console.error("turso dev output:", stderr);
+    stopServer();
+    throw err;
+  }
+  const sql = readFileSync(new URL("../../migrations/0001_init.sql", import.meta.url), "utf8");
+  const statements = splitStatements(sql);
+  for (let pass = 0; pass < 2; pass++) {
+    db = createClient({ url: dbUrl });
+    for (const stmt of statements) await db.execute(stmt);
+  }
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(UNLOCK));
+  hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  dbToken = "local-dev-token"; // local sqld runs without auth; the field must still be non-empty
+  env = { TURSO_URL: dbUrl, TURSO_TOKEN: dbToken, APP_TOKEN_HASH: hash };
+});
+
+function stopServer(): void {
+  if (!server || server.pid === undefined) return;
+  try {
+    process.kill(-server.pid, "SIGKILL"); // the group: turso dev spawns sqld
+  } catch {
+    try { server.kill("SIGKILL"); } catch { /* already gone */ }
+  }
+  server.stdout?.destroy();
+  server.stderr?.destroy();
+}
+
+after(async () => {
+  stopServer();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("health answers without a key", async () => {
+  const res = await call("/api/health");
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { ok: boolean; app: string };
+  assert.equal(body.ok, true);
+  assert.equal(body.app, "banked");
+  assert.equal(res.headers.get("cache-control"), "no-store");
+});
+
+test("sync refuses every missing, malformed or wrong key", async () => {
+  const cases: [string, Record<string, string>][] = [
+    ["no header", {}],
+    ["short token", { authorization: "Bearer abc" }],
+    ["wrong key", { authorization: "Bearer " + "z".repeat(32) }],
+    ["wrong scheme", { authorization: `Basic ${UNLOCK}` }],
+    ["hash-shaped key", { authorization: `Bearer ${hash}` }],
+  ];
+  for (const [label, headers] of cases) {
+    const res = await call("/api/sync", { method: "POST", headers, body: syncBody({}) });
+    assert.equal(res.status, 401, label);
+    assert.deepEqual(await res.json(), { error: "unauthorized" });
+  }
+});
+
+test("the right key syncs and round-trips a run, a place and a setting", async () => {
+  const headers = { authorization: `Bearer ${UNLOCK}`, "content-type": "application/json" };
+  const res = await call("/api/sync", {
+    method: "POST",
+    headers,
+    body: syncBody(
+      {},
+      {
+        runs: [run1],
+        places: [{ id: "p_1234abcd", country: "Philippines", city: "Makati", deleted: 0, createdAt: 1000, updatedAt: 2000 }],
+        settings: [{ key: "goal_minutes", value: "150", updatedAt: 2000 }],
+      },
+    ),
+  });
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { since: Record<string, number>; changes: Record<string, { updatedAt: number }[]>; serverTime: number };
+  assert.equal(body.changes.runs.length, 1);
+  assert.equal(body.changes.places.length, 1);
+  assert.equal(body.changes.settings.length, 1);
+  assert.equal(body.since.runs, 2000);
+  assert.equal(body.serverTime, 1_800_000_000_000);
+
+  // the row really is in SQLite, read back with a direct query
+  const rows = await db.execute("select id, minutes, km from runs");
+  assert.equal(rows.rows.length, 1);
+  assert.equal(Number(rows.rows[0].minutes), 35);
+
+  // a fresh device pulling from zero gets everything
+  const pull = await call("/api/sync", { method: "POST", headers, body: syncBody({}) });
+  const pulled = (await pull.json()) as { changes: { runs: { id: string }[] } };
+  assert.equal(pulled.changes.runs[0].id, run1.id);
+});
+
+test("cursor pull returns only rows newer than the cursor", async () => {
+  const headers = { authorization: `Bearer ${UNLOCK}`, "content-type": "application/json" };
+  const res = await call("/api/sync", { method: "POST", headers, body: syncBody({ runs: 2000, places: 2000, rain: 0, settings: 2000 }) });
+  const body = (await res.json()) as { changes: { runs: unknown[] } };
+  assert.equal(body.changes.runs.length, 0);
+});
+
+test("last write wins: an older update cannot overwrite a newer row", async () => {
+  const headers = { authorization: `Bearer ${UNLOCK}`, "content-type": "application/json" };
+  const stale = await call("/api/sync", {
+    method: "POST",
+    headers,
+    body: syncBody({}, { runs: [{ ...run1, minutes: 10, updatedAt: 1500 }] }),
+  });
+  assert.equal(stale.status, 200);
+  const rows = await db.execute("select minutes from runs where id = ?", [run1.id]);
+  assert.equal(Number(rows.rows[0].minutes), 35);
+
+  const newer = await call("/api/sync", {
+    method: "POST",
+    headers,
+    body: syncBody({}, { runs: [{ ...run1, minutes: 42, updatedAt: 2500 }] }),
+  });
+  assert.equal(newer.status, 200);
+  const after = await db.execute("select minutes from runs where id = ?", [run1.id]);
+  assert.equal(Number(after.rows[0].minutes), 42);
+});
+
+test("a soft delete propagates to another device", async () => {
+  const headers = { authorization: `Bearer ${UNLOCK}`, "content-type": "application/json" };
+  await call("/api/sync", { method: "POST", headers, body: syncBody({}, { runs: [{ ...run1, deleted: 1, updatedAt: 3000 }] }) });
+  const res = await call("/api/sync", { method: "POST", headers, body: syncBody({ runs: 1000 }) });
+  const body = (await res.json()) as { changes: { runs: { deleted: number }[] } };
+  assert.equal(body.changes.runs[0].deleted, 1);
+  const count = await db.execute("select count(*) as n from runs where deleted = 1");
+  assert.equal(Number(count.rows[0].n), 1);
+});
+
+test("malformed requests are refused before touching the database", async () => {
+  const headers = { authorization: `Bearer ${UNLOCK}`, "content-type": "application/json" };
+  const bad = [
+    ["not json", "{"],
+    ["bad minutes", syncBody({}, { runs: [{ ...run1, minutes: 0 }] })],
+    ["bad date", syncBody({}, { runs: [{ ...run1, date: "2026-02-30" }] })],
+    ["weekend rain check", syncBody({}, { rain: [{ date: "2026-11-07", reason: "", deleted: 0, createdAt: 1, updatedAt: 1 }] })],
+    ["negative cursor", JSON.stringify({ since: { runs: -5 }, changes: {} })],
+    ["wrong content", "[]"],
+  ];
+  for (const [label, body] of bad) {
+    const res = await call("/api/sync", { method: "POST", headers, body });
+    assert.equal(res.status, 400, label);
+    const out = (await res.json()) as { error: string };
+    assert.ok(out.error === "invalid_json" || out.error === "invalid_body", label);
+  }
+  const rows = await db.execute("select count(*) as n from runs");
+  assert.equal(Number(rows.rows[0].n), 1);
+});
+
+test("routes: 405 on wrong verb, 404 on unknown, db unconfigured is 503", async () => {
+  const headers = { authorization: `Bearer ${UNLOCK}` };
+  assert.equal((await call("/api/sync", { method: "GET", headers })).status, 405);
+  assert.equal((await call("/api/health", { method: "POST" })).status, 405);
+  assert.equal((await call("/api/unknown", { method: "POST", headers })).status, 404);
+  assert.equal((await call("/api/sync", { method: "POST", headers, body: syncBody({}) }, { ...env, TURSO_URL: "" })).status, 503);
+});
+
+test("auth endpoint confirms a key and rejects a wrong one", async () => {
+  const ok = await call("/api/auth", { method: "POST", headers: { authorization: `Bearer ${UNLOCK}` } });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(await ok.json(), { ok: true });
+  const bad = await call("/api/auth", { method: "POST", headers: { authorization: "Bearer " + "q".repeat(40) } });
+  assert.equal(bad.status, 401);
+});
+
+test("a bad database credential surfaces as 502, not a 200 with an empty payload", async () => {
+  const headers = { authorization: `Bearer ${UNLOCK}`, "content-type": "application/json" };
+  const res = await call("/api/sync", { method: "POST", headers, body: syncBody({}) }, { ...env, TURSO_URL: "http://127.0.0.1:1" });
+  assert.equal(res.status, 502);
+  assert.deepEqual(await res.json(), { error: "db_error" });
+});
+
+test("missing APP_TOKEN_HASH fails closed", async () => {
+  const res = await call("/api/auth", { method: "POST", headers: { authorization: `Bearer ${UNLOCK}` } }, { ...env, APP_TOKEN_HASH: "" });
+  assert.equal(res.status, 401);
+  const res2 = await call("/api/auth", { method: "POST", headers: { authorization: `Bearer ${UNLOCK}` } }, { ...env, APP_TOKEN_HASH: "nothex" });
+  assert.equal(res2.status, 401);
+});

@@ -1,0 +1,26 @@
+{
+  "name": "banked",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Time-first jogging PWA: minutes banked, country by country.",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node scripts/build.ts",
+    "test": "node --test tests/unit/*.test.ts",
+    "test:integration": "node --test --test-timeout=60000 tests/integration/*.test.ts",
+    "dev": "npm run build && wrangler dev",
+    "migrate": "node scripts/migrate.ts",
+    "deploy:preview": "npm run build && wrangler versions upload",
+    "deploy": "npm run build && wrangler deploy"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.15.15"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.9.0",
+    "wrangler": "^4.0.0"
+  }
+}
