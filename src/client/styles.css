@@ -271,8 +271,8 @@ p {
 
 .ring-wrap {
   position: relative;
-  width: 236px;
-  height: 236px;
+  width: 208px;
+  height: 208px;
   display: grid;
   place-items: center;
 }
@@ -280,10 +280,12 @@ p {
 .ring {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
 }
 
 .ring-track {
-  stroke: var(--line-2);
+  stroke: var(--line);
 }
 
 .ring-progress {
@@ -359,7 +361,7 @@ p {
 
 .ledger-col.is-future .ledger-mark {
   background: transparent;
-  box-shadow: inset 0 0 0 1px var(--line-2);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .ledger-col.is-run .ledger-day,
