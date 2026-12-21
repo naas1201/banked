@@ -26,6 +26,7 @@ Local run needs `sqld` (libsql server) and a `.dev.vars` with `TURSO_URL`, `TURS
 `APP_TOKEN_HASH` (gitignored):
 
 ```bash
+npm run build
 sqld --no-welcome --http-listen-addr 127.0.0.1:8097 -d /tmp/banked/db.sqld
 node -e "console.log(require('crypto').createHash('sha256').update(process.argv[1]).digest('hex'))" "<app key>"
 wrangler dev --port 8787 --ip 127.0.0.1
@@ -46,5 +47,18 @@ wrangler secret put APP_TOKEN_HASH # sha256 of the key the owner pastes
 npm run build && npm run deploy
 ```
 
-Smoke: `curl -s /api/health`, `curl -s -o /dev/null -w '%{http_code}' -X POST /api/sync` must be 401,
-then unlock in the browser and confirm `select count(*) from runs` grows.
+Rollback: `npx wrangler rollback` restores the previous uploaded version; the migration is additive
+only (create table if not exists), so no schema rollback is needed. A production deploy is the
+owner's call, not part of a routine change.
+
+Smoke:
+
+```bash
+BASE=https://banked.<your-subdomain>.workers.dev
+curl -s "$BASE/api/health"                                          # 200 JSON
+curl -s -o /dev/null -w '%{http_code}\n' -X POST "$BASE/api/sync"    # 401
+curl -s "$BASE/manifest.webmanifest" | head -c 80                    # JSON manifest
+```
+
+Then unlock in the browser with the app key, log a run, and confirm `select count(*) from runs`
+grows on the database.
