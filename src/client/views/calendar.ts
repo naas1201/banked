@@ -115,7 +115,12 @@ export function renderCalendar(ctx: Ctx): HTMLElement {
     h(
       "section",
       { class: "card year-card" },
-      h("div", { class: "section-title tight" }, `${year} by month`),
+      h(
+        "div",
+        { class: "year-head" },
+        h("div", { class: "section-title tight" }, `${year} by month`),
+        h("div", { class: "year-total" }, `${series.reduce((a, b) => a + b, 0)} min`),
+      ),
       chart,
     ),
   );

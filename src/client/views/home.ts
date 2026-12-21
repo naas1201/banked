@@ -1,15 +1,23 @@
 import type { Ctx } from "../ctx.ts";
-import { animateNumber, createRing, h, icon, reducedMotion } from "../ui.ts";
+import { agoText, animateNumber, createRing, h, icon, reducedMotion } from "../ui.ts";
 import { estimateKm, formatDuration, medianPace } from "../../shared/stats.ts";
 import { dayLabel, relativeDayLabel, weekday } from "../../shared/dates.ts";
 
-function dotRow(ctx: Ctx): HTMLElement {
-  const row = h("div", { class: "dots", "aria-label": "weekdays this week" });
-  const labels = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+const LEDGER_DAYS = ["M", "T", "W", "T", "F"];
+const LEDGER_TITLES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+
+/** Mon-Fri streak, readable at a glance: one column per scheduled weekday. */
+function weekLedger(ctx: Ctx): HTMLElement {
+  const row = h("div", { class: "ledger", "aria-label": "weekdays this week" });
   ctx.derived.week.dots.forEach((state, i) => {
-    const dot = h("span", { class: `dot dot-${state}`, title: labels[i] });
-    if (state === "rain") dot.appendChild(icon("drop", 10, 2.4));
-    row.appendChild(dot);
+    row.appendChild(
+      h(
+        "div",
+        { class: `ledger-col is-${state}`, title: `${LEDGER_TITLES[i]}: ${state === "run" ? "ran" : state === "rain" ? "rain check" : state === "future" ? "upcoming" : "open"}` },
+        h("span", { class: "ledger-day" }, LEDGER_DAYS[i]),
+        h("span", { class: "ledger-mark" }),
+      ),
+    );
   });
   return row;
 }
@@ -17,16 +25,17 @@ function dotRow(ctx: Ctx): HTMLElement {
 function hero(ctx: Ctx): HTMLElement {
   const { week, streak } = ctx.derived;
   const goal = ctx.store.goalMinutes();
+  const remaining = Math.max(0, goal - week.minutes);
   const anim = ctx.ui.anim;
   const fromPercent = anim ? Math.min(100, Math.round((anim.weekMinutesFrom / goal) * 100)) : week.percent;
-  const ring = createRing(236, 16, fromPercent);
+  const ring = createRing(208, 14, fromPercent);
   const num = h("div", { class: "hero-num", id: "hero-num" }, String(week.minutes));
   const center = h(
     "div",
     { class: "ring-center" },
     num,
     h("div", { class: "hero-unit" }, "min this week"),
-    dotRow(ctx),
+    weekLedger(ctx),
   );
   const wrap = h("div", { class: "ring-wrap" }, ring.el, center);
   if (anim) requestAnimationFrame(() => requestAnimationFrame(() => ring.setPercent(week.percent)));
@@ -37,8 +46,8 @@ function hero(ctx: Ctx): HTMLElement {
     h(
       "div",
       { class: "meta-cell" },
-      h("div", { class: "meta-label" }, "Goal"),
-      h("div", { class: "meta-value" }, `${goal} min`),
+      h("div", { class: "meta-label" }, remaining > 0 ? "To goal" : "Goal"),
+      h("div", { class: "meta-value" }, remaining > 0 ? `${remaining} min` : "Met"),
     ),
     h(
       "div",
@@ -234,8 +243,26 @@ function recent(ctx: Ctx): HTMLElement {
   return section;
 }
 
+export function renderSaveState(ctx: Ctx): HTMLElement {
+  const s = ctx.ui.sync;
+  let state = "saved";
+  let text = s.lastAt ? `Saved · ${agoText(s.lastAt)}` : "Saved on this phone";
+  if (s.phase === "unauthorized") {
+    state = "warn";
+    text = "Key rejected · open settings to enter it again";
+  } else if (s.phase === "offline" || s.phase === "error") {
+    state = "local";
+    text = "Saved on this phone · syncs when signal returns";
+  } else if (s.pending > 0 || s.phase === "syncing") {
+    state = "saving";
+    text = s.pending > 0 ? `Saving ${s.pending} change${s.pending === 1 ? "" : "s"}…` : "Saving…";
+  }
+  const shape = state === "saved" ? "cloudOk" : state === "warn" ? "close" : "cloudUp";
+  return h("div", { class: "savestate", dataset: { state }, role: "status" }, icon(shape, 15, 2.2), h("span", {}, text));
+}
+
 export function renderHome(ctx: Ctx): HTMLElement {
-  return h("main", { class: "view" }, hero(ctx), todayCard(ctx), career(ctx), recent(ctx));
+  return h("main", { class: "view" }, hero(ctx), todayCard(ctx), renderSaveState(ctx), career(ctx), recent(ctx));
 }
 
 export function afterHome(ctx: Ctx, root: HTMLElement): void {

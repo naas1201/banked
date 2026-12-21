@@ -26,13 +26,18 @@ function tierLabel(unit: string, value: number): string {
 
 function thresholdLabel(unit: string, value: number): string {
   if (unit === "min") return formatDuration(value);
-  if (unit === "km") return `${value} km`;
+  if (unit === "km") return `${Math.max(0, Math.round(value * 10) / 10)} km`;
   if (unit === "weeks") return `${value} perfect ${pluralUnit(unit, value)}`;
   return `${value} ${pluralUnit(unit, value)}`;
 }
 
 function medallion(glyph: string, tier: string, fresh: boolean): HTMLElement {
-  return h("div", { class: `medal${fresh ? " is-new" : ""}` }, icon(glyph, 26, 1.9), h("span", { class: "medal-tier" }, tier));
+  return h(
+    "div",
+    { class: `medal${fresh ? " is-new" : ""}` },
+    icon(glyph, 26, 1.9),
+    tier ? h("span", { class: "medal-tier" }, tier) : null,
+  );
 }
 
 export function renderBadges(ctx: Ctx): HTMLElement {
@@ -95,7 +100,7 @@ export function renderBadges(ctx: Ctx): HTMLElement {
       h(
         "div",
         { class: "fam-head" },
-        medallion(family.glyph, earned > 0 ? String(earned) : "–", false),
+        medallion(family.glyph, earned > 0 ? String(earned) : "", false),
         h(
           "div",
           { class: "fam-text" },
@@ -103,7 +108,9 @@ export function renderBadges(ctx: Ctx): HTMLElement {
           h(
             "div",
             { class: "fam-sub" },
-            next ? `Level ${earned} of ${family.tiers.length} · next ${next.title}` : `All ${family.tiers.length} tiers earned`,
+            next
+              ? `Level ${earned} of ${family.tiers.length} · next at ${thresholdLabel(family.unit, next.threshold)}`
+              : `All ${family.tiers.length} tiers earned`,
           ),
         ),
         h("div", { class: "fam-value" }, tierLabel(family.unit, family.value)),
@@ -117,7 +124,7 @@ export function renderBadges(ctx: Ctx): HTMLElement {
         "div",
         { class: "fam-foot" },
         h("span", {}, `${Math.round(ratio * 100)}% to level ${earned + 1}`),
-        h("span", {}, next ? `${thresholdLabel(family.unit, next.threshold - family.value)} to go` : "complete"),
+        h("span", {}, next ? `${thresholdLabel(family.unit, Math.max(0, next.threshold - family.value))} to go` : "complete"),
       ),
     );
     progress.appendChild(card);
@@ -159,7 +166,7 @@ export function renderBadges(ctx: Ctx): HTMLElement {
         "div",
         { class: "badge-copy" },
         earnedCount === 1 ? "badge earned" : "badges earned",
-        h("span", { class: "badge-copy-sub" }, `of ${totalTiers} career tiers and one per season`),
+        h("span", { class: "badge-copy-sub" }, `of ${totalTiers} career tiers, plus a medal per season`),
       ),
     ),
     h("div", { class: "section-title" }, shelfItems.length ? "Earned" : "Shelf"),

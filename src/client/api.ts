@@ -9,8 +9,24 @@ export class ApiError extends Error {
   }
 }
 
+/** A flaky connection can hang forever; every request gets a deadline. */
+export const REQUEST_TIMEOUT_MS = 12000;
+
+async function fetchWithDeadline(url: string, init: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") throw new ApiError(0, "request timed out");
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function checkKey(key: string): Promise<boolean> {
-  const res = await fetch("/api/auth", {
+  const res = await fetchWithDeadline("/api/auth", {
     method: "POST",
     headers: { authorization: `Bearer ${key}` },
     cache: "no-store",
@@ -21,7 +37,7 @@ export async function checkKey(key: string): Promise<boolean> {
 export async function pushPull(req: SyncRequest): Promise<SyncResponse> {
   const key = getAuthKey();
   if (!key) throw new ApiError(401, "missing key");
-  const res = await fetch("/api/sync", {
+  const res = await fetchWithDeadline("/api/sync", {
     method: "POST",
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
     body: JSON.stringify(req),

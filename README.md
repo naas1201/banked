@@ -28,6 +28,7 @@ Local run needs `sqld` (libsql server) and a `.dev.vars` with `TURSO_URL`, `TURS
 ```bash
 npm run build
 sqld --no-welcome --http-listen-addr 127.0.0.1:8097 -d /tmp/banked/db.sqld
+TURSO_URL=http://127.0.0.1:8097 TURSO_TOKEN=local npm run migrate   # needed before the first sync
 node -e "console.log(require('crypto').createHash('sha256').update(process.argv[1]).digest('hex'))" "<app key>"
 wrangler dev --port 8787 --ip 127.0.0.1
 ```

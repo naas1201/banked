@@ -1,12 +1,12 @@
 import { emptyState } from "../shared/types.ts";
 import { hasPendingChanges } from "../shared/sync.ts";
 import { badgeTitle } from "../shared/badges.ts";
-import { clearAuthKey, clearLocalData, currentMonth, derive, getAuthKey, loadSeenBadges, saveSeenBadges, Store, setAuthKey, todayKey } from "./store.ts";
+import { clearAuthKey, clearLocalData, currentMonth, derive, getAuthKey, loadSeenBadges, recoverAuthKey, requestPersistence, saveSeenBadges, Store, setAuthKey, todayKey } from "./store.ts";
 import { SyncEngine, type SyncStatus } from "./sync.ts";
 import { checkKey } from "./api.ts";
 import { animateSheetOut, bindSheetDrag, downloadFile, h, icon, reducedMotion, toast } from "./ui.ts";
 import type { Actions, Ctx, Draft, Ui } from "./ctx.ts";
-import { renderHome, afterHome } from "./views/home.ts";
+import { renderHome, afterHome, renderSaveState } from "./views/home.ts";
 import { renderCalendar } from "./views/calendar.ts";
 import { renderBadges } from "./views/badges.ts";
 import { renderAuth } from "./views/auth.ts";
@@ -219,7 +219,7 @@ const actions: Actions = {
     };
     announceBadges();
     render();
-    toast(editing ? "Run updated" : `${minutes} min banked`, { duration: 2200 });
+    toast(editing ? "Run updated" : `${minutes} min banked`, { duration: 2200, icon: "check" });
   },
   draftDelete() {
     const draft = ui.draft;
@@ -343,6 +343,7 @@ const actions: Actions = {
         return;
       }
       setAuthKey(key);
+      void requestPersistence();
       ui.authError = "";
       render();
       void sync.run();
@@ -378,7 +379,7 @@ function render(opts: { keepScroll?: boolean } = {}): void {
   const dock = ui.tab === "home" ? h("button", { type: "button", class: "dock", onclick: () => actions.openToday() }, icon("plus", 20, 2.2), h("span", {}, "I just ran")) : null;
   const overlay = renderSheets(ctx);
   const nodes: HTMLElement[] = [header, view];
-  if (dock) nodes.push(dock);
+  if (dock) nodes.push(h("div", { class: "dock-scrim", "aria-hidden": "true" }), dock);
   nodes.push(renderTabbar(ctx));
   if (overlay) nodes.push(overlay);
   root.replaceChildren(...nodes);
@@ -407,14 +408,17 @@ sync.subscribe((state) => {
   ui.sync = state;
   const pill = document.querySelector(".sync-pill");
   if (pill) pill.replaceWith(syncPill(state));
+  const saveLine = document.querySelector(".savestate");
+  if (saveLine && ui.tab === "home" && !ui.draft) saveLine.replaceWith(renderSaveState(makeCtx(todayKey())));
   if (ui.settingsOpen) render({ keepScroll: true });
 });
 
-function boot(): void {
+async function boot(): Promise<void> {
   store.load();
+  const hadKey = await recoverAuthKey();
   let knownDay = todayKey();
   render();
-  if (getAuthKey()) void sync.run();
+  if (hadKey) void sync.run();
 
   window.addEventListener("online", () => void sync.run());
   document.addEventListener("visibilitychange", () => {
@@ -437,4 +441,4 @@ function boot(): void {
   }
 }
 
-boot();
+void boot();

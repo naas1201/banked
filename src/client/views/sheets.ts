@@ -1,7 +1,8 @@
 import type { Ctx } from "../ctx.ts";
-import { h, icon } from "../ui.ts";
+import { agoText, h, icon } from "../ui.ts";
 import { addDays, dayLabel, relativeDayLabel, weekday } from "../../shared/dates.ts";
 import { placeUsage } from "../../shared/stats.ts";
+import { storageIsPersistent } from "../store.ts";
 import { medianPace } from "../../shared/stats.ts";
 
 const CHIPS = [30, 35, 40, 45];
@@ -107,9 +108,9 @@ function runSheet(ctx: Ctx): HTMLElement {
       class: "row-toggle",
       onclick: () => ctx.actions.draftSetKmOpen(!draft.kmOpen),
     },
-    icon("pin", 17, 2),
+    icon("route", 17, 2),
     h("span", { class: "row-toggle-label" }, "Distance"),
-    h("span", { class: "row-toggle-hint" }, draft.km ? `${draft.km} km` : "optional"),
+    h("span", { class: "row-toggle-hint" }, draft.kmOpen ? "" : draft.km ? `${draft.km} km` : "optional"),
     h("span", { class: `switch${draft.kmOpen ? " on" : ""}` }),
   );
 
@@ -133,8 +134,6 @@ function runSheet(ctx: Ctx): HTMLElement {
             if (parts.length > 2) cleaned = `${parts[0]}.${parts.slice(1).join("")}`;
             if (cleaned !== el.value) el.value = cleaned;
             draft.km = cleaned;
-            const hint = document.querySelector<HTMLElement>(".row-toggle-hint");
-            if (hint) hint.textContent = cleaned ? `${cleaned} km` : "optional";
           },
         }) as HTMLInputElement,
         h("span", { class: "minutes-unit" }, "km"),
@@ -215,7 +214,7 @@ function placeSheet(ctx: Ctx): HTMLElement {
           onclick: () => ctx.actions.draftSelectPlace(place.id),
         },
         h("div", {}, h("div", { class: "place-city" }, place.city), h("div", { class: "place-country" }, place.country)),
-        h("div", { class: "place-side" }, h("span", { class: "place-count" }, `${usage.get(place.id)?.runs ?? 0} runs`), selected ? icon("check", 18, 2.4) : null),
+        h("div", { class: "place-side" }, h("span", { class: "place-count" }, `${usage.get(place.id)?.runs ?? 0} ${(usage.get(place.id)?.runs ?? 0) === 1 ? "run" : "runs"}`), selected ? icon("check", 18, 2.4) : null),
       ),
     );
   }
@@ -274,13 +273,7 @@ function syncLine(ctx: Ctx): string {
   if (s.phase === "unauthorized") return "Key rejected. Enter the new key.";
   if (s.phase === "error") return "Server unreachable. Will retry.";
   if (!s.lastAt) return "Not synced yet";
-  const secs = Math.max(0, Math.round((Date.now() - s.lastAt) / 1000));
-  if (secs < 60) return `Synced ${secs}s ago`;
-  const mins = Math.round(secs / 60);
-  if (mins < 60) return `Synced ${mins} min ago`;
-  const hours = Math.round(mins / 60);
-  if (hours < 24) return `Synced ${hours}h ago`;
-  return `Synced ${Math.round(hours / 24)}d ago`;
+  return `Synced ${agoText(s.lastAt)}`;
 }
 
 function settingsSheet(ctx: Ctx): HTMLElement {
@@ -322,7 +315,7 @@ function settingsSheet(ctx: Ctx): HTMLElement {
       h(
         "div",
         { class: "set-row" },
-        h("div", {}, h("div", { class: "set-label" }, place.city), h("div", { class: "set-sub" }, `${place.country} · ${count} runs`)),
+        h("div", {}, h("div", { class: "set-label" }, place.city), h("div", { class: "set-sub" }, `${place.country} · ${count} ${count === 1 ? "run" : "runs"}`)),
         count === 0 ? h("button", { type: "button", class: "icon-btn small", "aria-label": `Remove ${place.city}`, onclick: () => ctx.actions.placeRemove(place.id) }, icon("trash", 17, 1.9)) : null,
       ),
     );
@@ -349,6 +342,29 @@ function settingsSheet(ctx: Ctx): HTMLElement {
       : null,
   );
 
+  const keyCard = h(
+    "div",
+    { class: "set-card" },
+    h("div", { class: "eyebrow" }, "This phone"),
+    h(
+      "div",
+      { class: "set-row" },
+      h(
+        "div",
+        {},
+        h("div", { class: "set-label" }, "Key never expires"),
+        h(
+          "div",
+          { class: "set-sub" },
+          storageIsPersistent()
+            ? "Kept on this phone, marked persistent. You stay signed in."
+            : "Kept on this phone. Open it from the home-screen icon to keep it for good.",
+        ),
+      ),
+      icon("cloudOk", 18, 2),
+    ),
+  );
+
   return h(
     "div",
     { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": "Settings" },
@@ -363,9 +379,10 @@ function settingsSheet(ctx: Ctx): HTMLElement {
     h("div", { class: "set-card" }, goalRow, estimateRow),
     placesCard,
     syncCard,
+    keyCard,
     standalone
       ? null
-      : h("div", { class: "install-hint" }, h("b", {}, "Install"), " Share → Add to Home Screen, then open it from the icon."),
+      : h("div", { class: "install-hint" }, h("b", {}, "Install"), " tap Share → Add to Home Screen."),
     h(
       "div",
       { class: "sheet-actions" },

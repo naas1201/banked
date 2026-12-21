@@ -8,6 +8,11 @@ export type SyncStatus = {
   pending: number;
 };
 
+/** Retry schedule for a phone that keeps losing signal: 2s, 4s, 8s, 16s, 32s, then every minute. */
+export function backoffMs(attempt: number): number {
+  return Math.min(60000, 2000 * Math.pow(2, Math.min(Math.max(attempt, 0), 5)));
+}
+
 function signature(store: Store): string {
   const d = store.state.dirty;
   return [d.runs.join(","), d.places.join(","), d.rain.join(","), d.settings.join(",")].join("|");
@@ -21,7 +26,11 @@ export class SyncEngine {
   private attempts = 0;
   private subs = new Set<(s: SyncStatus) => void>();
 
-  constructor(private store: Store) {}
+  private store: Store;
+
+  constructor(store: Store) {
+    this.store = store;
+  }
 
   subscribe(fn: (s: SyncStatus) => void): () => void {
     this.subs.add(fn);
@@ -68,10 +77,11 @@ export class SyncEngine {
       this.publish(unauthorized ? "unauthorized" : offline ? "offline" : "error");
       if (!unauthorized) {
         this.attempts += 1;
-        if (this.attempts <= 6) {
-          const wait = Math.min(60000, 4000 * Math.pow(2, this.attempts - 1));
-          this.request(wait);
-        }
+        // While runs are waiting, keep trying for as long as the app is on screen:
+        // signal comes and goes, and the queue drains on its own.
+        const waiting = hasPendingChanges(this.store.state);
+        const visible = typeof document === "undefined" || document.visibilityState === "visible";
+        if (waiting || (visible && this.attempts < 5)) this.request(backoffMs(this.attempts - 1));
       }
     } finally {
       this.inFlight = false;

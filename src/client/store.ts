@@ -8,6 +8,10 @@ import { localDateOf, monthKey } from "../shared/dates.ts";
 const STATE_KEY = "banked.state.v1";
 const KEY_KEY = "banked.key";
 const SEEN_KEY = "banked.seen";
+const PERSIST_KEY = "banked.persist";
+const IDB_NAME = "banked";
+const IDB_STORE = "kv";
+const IDB_KEY = "app-key";
 
 function nextStamp(prev: number): number {
   const now = Date.now();
@@ -241,12 +245,121 @@ export function getAuthKey(): string | null {
   }
 }
 
+/** IndexedDB holds a second copy of the key: if iOS ever clears localStorage the key survives. */
+function openVault(): Promise<IDBDatabase | null> {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === "undefined") {
+      resolve(null);
+      return;
+    }
+    try {
+      const request = indexedDB.open(IDB_NAME, 1);
+      request.onupgradeneeded = () => {
+        if (!request.result.objectStoreNames.contains(IDB_STORE)) request.result.createObjectStore(IDB_STORE);
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => resolve(null);
+      request.onblocked = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function vaultGet(key: string): Promise<string | null> {
+  const db = await openVault();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, "readonly");
+      const req = tx.objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => resolve(typeof req.result === "string" ? req.result : null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function vaultPut(key: string, value: string): Promise<void> {
+  const db = await openVault();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      tx.objectStore(IDB_STORE).put(value, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+async function vaultDelete(key: string): Promise<void> {
+  const db = await openVault();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      tx.objectStore(IDB_STORE).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+/** Ask the browser to keep this origin's storage without evicting it. */
+export async function requestPersistence(): Promise<boolean> {
+  try {
+    const storage = navigator.storage;
+    if (!storage) return false;
+    const already = storage.persisted ? await storage.persisted() : false;
+    const granted = already || (storage.persist ? await storage.persist() : false);
+    localStorage.setItem(PERSIST_KEY, granted ? "1" : "0");
+    return granted;
+  } catch {
+    return false;
+  }
+}
+
+export function storageIsPersistent(): boolean {
+  try {
+    return localStorage.getItem(PERSIST_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function setAuthKey(key: string): void {
   localStorage.setItem(KEY_KEY, key);
+  void vaultPut(IDB_KEY, key);
 }
 
 export function clearAuthKey(): void {
   localStorage.removeItem(KEY_KEY);
+  void vaultDelete(IDB_KEY);
+}
+
+/**
+ * Returns true when a key is available. Restores it from the IndexedDB mirror when
+ * localStorage lost it, and asks for persistent storage on the way.
+ */
+export async function recoverAuthKey(): Promise<boolean> {
+  if (getAuthKey()) {
+    void requestPersistence();
+    return true;
+  }
+  const backup = await vaultGet(IDB_KEY);
+  if (backup && backup.length >= 16) {
+    localStorage.setItem(KEY_KEY, backup);
+    void requestPersistence();
+    return true;
+  }
+  return false;
 }
 
 export function clearLocalData(): void {

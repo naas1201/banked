@@ -65,6 +65,7 @@ const ICONS: Record<string, Shape[]> = {
   download: [{ d: "M12 4v11" }, { d: "M8 11.5l4 4 4-4" }, { d: "M5 19h14" }],
   dots: [{ c: [5, 12, 1.6] }, { c: [12, 12, 1.6] }, { c: [19, 12, 1.6] }],
   week: [{ c: [5, 12, 1.8] }, { c: [12, 12, 1.8] }, { c: [19, 12, 1.8] }],
+  route: [{ c: [5, 18, 1.8] }, { c: [19, 6, 1.8] }, { d: "M7 17c6 0 4-8 10-8" }],
 };
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -150,13 +151,29 @@ export function createRing(size: number, stroke: number, percent: number): RingH
   };
 }
 
-export type ToastOptions = { actionLabel?: string; onAction?: () => void; duration?: number };
+export type ToastOptions = { actionLabel?: string; onAction?: () => void; duration?: number; icon?: string };
+
+export function agoText(ts: number, now: number = Date.now()): string {
+  const secs = Math.max(0, Math.round((now - ts) / 1000));
+  if (secs < 5) return "just now";
+  if (secs < 60) return `${secs}s ago`;
+  const mins = Math.round(secs / 60);
+  if (mins < 60) return `${mins} min ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.round(hours / 24)}d ago`;
+}
 
 export function toast(message: string, opts: ToastOptions = {}): void {
   const host = document.getElementById("toast-host");
   if (!host) return;
   host.replaceChildren();
-  const pill = h("div", { class: "toast", role: "status" }, h("span", { class: "toast-text" }, message));
+  const pill = h(
+    "div",
+    { class: "toast", role: "status" },
+    opts.icon ? h("span", { class: "toast-icon" }, icon(opts.icon, 16, 2.4)) : null,
+    h("span", { class: "toast-text" }, message),
+  );
   if (opts.actionLabel && opts.onAction) {
     pill.appendChild(
       h("button", {

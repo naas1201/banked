@@ -28,7 +28,7 @@ export function cleanText(value: unknown, max: number, min = 0): string | null {
   return trimmed;
 }
 
-export function cleanId(value: unknown): string | null {
+function cleanId(value: unknown): string | null {
   if (typeof value !== "string") return null;
   if (!ID_RE.test(value)) return null;
   return value;
