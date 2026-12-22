@@ -1,9 +1,31 @@
 import type { Place, RainCheck, Run } from "./types.ts";
-import { addDays, weekStart, weekday } from "./dates.ts";
+import { addDays, diffDays, weekStart, weekday } from "./dates.ts";
 import { accountStart, buildDayIndex, perfectWeeks } from "./stats.ts";
 
-export type Metrics = { runs: number; minutes: number; km: number; perfectWeeks: number; countries: number };
+export type Metrics = {
+  runs: number;
+  minutes: number;
+  km: number;
+  perfectWeeks: number;
+  countries: number;
+  streak: number;
+  comebacks: number;
+  rainChecks: number;
+  weekendRuns: number;
+  longestRun: number;
+  longestKm: number;
+};
 export type Milestone = { date: string; metrics: Metrics };
+
+/** Material ladder for career tiers: 1 bronze ... 6 coral. */
+export const MATERIAL_COUNT = 6;
+export function materialOfTier(index: number): number {
+  return Math.max(1, Math.min(MATERIAL_COUNT, index + 1));
+}
+
+function zeroMetrics(): Metrics {
+  return { runs: 0, minutes: 0, km: 0, perfectWeeks: 0, countries: 0, streak: 0, comebacks: 0, rainChecks: 0, weekendRuns: 0, longestRun: 0, longestKm: 0 };
+}
 
 export type Tier = { threshold: number; title: string };
 export type FamilyDef = {
@@ -99,9 +121,91 @@ export const FAMILIES: FamilyDef[] = [
       { threshold: 10, title: "Ten Countries" },
     ],
   },
+  {
+    key: "streak",
+    title: "Streak",
+    blurb: "Weekdays kept in a row, rain checks included.",
+    unit: "days",
+    glyph: "flame",
+    metric: "streak",
+    tiers: [
+      { threshold: 3, title: "Getting Warm" },
+      { threshold: 7, title: "Seven Straight" },
+      { threshold: 14, title: "Fortnight" },
+      { threshold: 30, title: "Month of Momentum" },
+      { threshold: 100, title: "Heat Wave" },
+    ],
+  },
+  {
+    key: "comebacks",
+    title: "Comebacks",
+    blurb: "A run after two weeks away.",
+    unit: "times",
+    glyph: "pulse",
+    metric: "comebacks",
+    tiers: [{ threshold: 1, title: "Comeback" }],
+  },
+  {
+    key: "rain",
+    title: "Rain checks",
+    blurb: "Weekdays excused without breaking the streak.",
+    unit: "checks",
+    glyph: "drop",
+    metric: "rainChecks",
+    tiers: [
+      { threshold: 1, title: "Rain Plan" },
+      { threshold: 5, title: "Rain Proof" },
+      { threshold: 20, title: "All-Weather Plan" },
+    ],
+  },
+  {
+    key: "weekend",
+    title: "Weekends",
+    blurb: "Free-day runs that still count.",
+    unit: "runs",
+    glyph: "calendar",
+    metric: "weekendRuns",
+    tiers: [
+      { threshold: 5, title: "Weekender" },
+      { threshold: 25, title: "Weekend Habit" },
+      { threshold: 100, title: "Weekend Centurion" },
+    ],
+  },
+  {
+    key: "longest",
+    title: "Longest run",
+    blurb: "Your longest single run.",
+    unit: "min",
+    glyph: "time",
+    metric: "longestRun",
+    tiers: [
+      { threshold: 45, title: "Long Haul" },
+      { threshold: 60, title: "One Hour" },
+      { threshold: 90, title: "Ninety" },
+      { threshold: 120, title: "Two Hours" },
+    ],
+  },
+  {
+    key: "bigday",
+    title: "Big days",
+    blurb: "A single measured run at 10K, half or full marathon.",
+    unit: "km",
+    glyph: "route",
+    metric: "longestKm",
+    tiers: [
+      { threshold: 10, title: "10K Day" },
+      { threshold: 21.1, title: "Half Day" },
+      { threshold: 42.2, title: "Marathon Day" },
+    ],
+  },
 ];
 
-/** Cumulative metrics, one entry per day that had a run, in date order. */
+/**
+ * Cumulative metrics over the days from the first activity to today. A milestone is emitted
+ * whenever any metric changes, so the first milestone reaching a threshold is the day it was
+ * earned. The streak metric is the best Mon-Fri kept streak up to that day (rain checks keep,
+ * today stays open while empty).
+ */
 export function buildHistory(runs: Run[], places: Place[], rain: RainCheck[], today: string): Milestone[] {
   const start = accountStart(runs, rain);
   if (!start || start > today) return [];
@@ -114,21 +218,52 @@ export function buildHistory(runs: Run[], places: Place[], rain: RainCheck[], to
   }
   const country = new Map<string, string>();
   for (const p of places) if (!p.deleted) country.set(p.id, p.country);
+  const rainDates = new Set<string>();
+  for (const r of rain) if (!r.deleted) rainDates.add(r.date);
   const perfect = new Set(perfectWeeks(buildDayIndex(runs, rain), today, start));
-  const seen = new Set<string>();
+  const seenCountries = new Set<string>();
+  const m = zeroMetrics();
+  let lastRunDate: string | null = null;
+  let currentStreak = 0;
+  let bestStreak = 0;
+  let prevKey = "";
   const out: Milestone[] = [];
-  const m: Metrics = { runs: 0, minutes: 0, km: 0, perfectWeeks: 0, countries: 0 };
   for (let d = start; d <= today; d = addDays(d, 1)) {
-    for (const r of byDate.get(d) ?? []) {
+    const dayRuns = byDate.get(d) ?? [];
+    for (const r of dayRuns) {
       m.runs += 1;
       m.minutes += r.minutes;
-      if (r.km !== null) m.km += r.km;
+      if (r.km !== null) {
+        m.km += r.km;
+        if (r.km > m.longestKm) m.longestKm = r.km;
+      }
+      if (r.minutes > m.longestRun) m.longestRun = r.minutes;
       const c = country.get(r.placeId);
-      if (c) seen.add(c);
+      if (c) seenCountries.add(c);
+      if (weekday(d) > 5) m.weekendRuns += 1;
     }
-    m.countries = seen.size;
+    if (dayRuns.length > 0) {
+      if (lastRunDate && diffDays(d, lastRunDate) >= 14) m.comebacks += 1;
+      lastRunDate = d;
+    }
+    m.countries = seenCountries.size;
+    if (rainDates.has(d)) m.rainChecks += 1;
     if (weekday(d) === 5 && perfect.has(weekStart(d))) m.perfectWeeks += 1;
-    if (m.runs > 0 || m.perfectWeeks > 0) out.push({ date: d, metrics: { ...m } });
+    if (weekday(d) <= 5) {
+      const kept = dayRuns.length > 0 || rainDates.has(d);
+      if (kept) {
+        currentStreak += 1;
+        if (currentStreak > bestStreak) bestStreak = currentStreak;
+      } else if (d !== today) {
+        currentStreak = 0;
+      }
+    }
+    m.streak = bestStreak;
+    const key = JSON.stringify(m);
+    if (key !== prevKey) {
+      out.push({ date: d, metrics: { ...m } });
+      prevKey = key;
+    }
   }
   return out;
 }
@@ -144,6 +279,8 @@ export type FamilyView = {
   earnedCount: number;
   tiers: TierView[];
   next: { threshold: number; title: string; remaining: number } | null;
+  /** Every tier of the family is earned. */
+  crowned: boolean;
 };
 export type SeasonBadge = { id: string; year: number; title: string; earnedDate: string | null; count: number };
 export type BadgeSet = { families: FamilyView[]; seasons: SeasonBadge[]; earnedIds: string[] };
@@ -155,9 +292,7 @@ function earnedDateFor(history: Milestone[], metric: keyof Metrics, threshold: n
 
 export function computeBadges(runs: Run[], places: Place[], rain: RainCheck[], today: string): BadgeSet {
   const history = buildHistory(runs, places, rain, today);
-  const latest: Metrics = history.length
-    ? history[history.length - 1].metrics
-    : { runs: 0, minutes: 0, km: 0, perfectWeeks: 0, countries: 0 };
+  const latest: Metrics = history.length ? history[history.length - 1].metrics : zeroMetrics();
   const earnedIds: string[] = [];
   const families: FamilyView[] = FAMILIES.map((f) => {
     const tiers: TierView[] = f.tiers.map((t) => {
@@ -177,6 +312,7 @@ export function computeBadges(runs: Run[], places: Place[], rain: RainCheck[], t
       earnedCount: tiers.filter((t) => t.earned).length,
       tiers,
       next: nextTier ? { threshold: nextTier.threshold, title: nextTier.title, remaining: nextTier.threshold - latest[f.metric] } : null,
+      crowned: tiers.length > 0 && tiers.every((t) => t.earned),
     };
   });
 
@@ -199,6 +335,51 @@ export function computeBadges(runs: Run[], places: Place[], rain: RainCheck[], t
   });
 
   return { families, seasons, earnedIds };
+}
+
+export type BadgeInfo = {
+  id: string;
+  title: string;
+  familyTitle: string;
+  glyph: string;
+  tierLabel: string;
+  tierIndex: number;
+  /** 1..6 material ladder; 0 means the gold season material. */
+  material: number;
+  earned: boolean;
+  earnedDate: string | null;
+  crown: boolean;
+  year: number | null;
+};
+
+/** Resolve a family tier id ("runs:25") or a season id ("season:2026"). */
+export function badgeById(id: string, set: BadgeSet): BadgeInfo | null {
+  if (id.startsWith("season:")) {
+    const year = parseInt(id.slice(7), 10);
+    if (!Number.isFinite(year)) return null;
+    const season = set.seasons.find((s) => s.year === year);
+    const earnedDate = season?.earnedDate ?? null;
+    return { id, title: `Season ${year}`, familyTitle: "Season medal", glyph: "star", tierLabel: String(year % 100), tierIndex: -1, material: 0, earned: earnedDate !== null, earnedDate, crown: false, year };
+  }
+  const [key, thresholdRaw] = id.split(":");
+  const family = set.families.find((f) => f.key === key);
+  if (!family) return null;
+  const index = family.tiers.findIndex((t) => String(t.threshold) === thresholdRaw);
+  if (index < 0) return null;
+  const tier = family.tiers[index];
+  return {
+    id,
+    title: tier.title,
+    familyTitle: family.title,
+    glyph: family.glyph,
+    tierLabel: String(index + 1),
+    tierIndex: index,
+    material: materialOfTier(index),
+    earned: tier.earned,
+    earnedDate: tier.earnedDate,
+    crown: family.crowned,
+    year: null,
+  };
 }
 
 export function badgeTitle(id: string, set: BadgeSet): string {

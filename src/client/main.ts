@@ -1,18 +1,19 @@
 import { emptyState } from "../shared/types.ts";
 import { hasPendingChanges } from "../shared/sync.ts";
-import { badgeTitle } from "../shared/badges.ts";
 import { clearAuthKeyAndVault, clearLocalData, currentMonth, derive, getAuthKey, loadSeenBadges, recoverAuthKey, requestPersistence, saveSeenBadges, Store, setAuthKey, todayKey } from "./store.ts";
 import { SyncEngine, type SyncStatus } from "./sync.ts";
 import { checkKey } from "./api.ts";
-import { animateSheetOut, bindSheetDrag, downloadFile, h, icon, reducedMotion, toast, toastActionActive, toastActionRemaining } from "./ui.ts";
+import { animateSheetOut, bindSheetDrag, downloadBlob, downloadFile, h, icon, reducedMotion, toast, toastActionActive, toastActionRemaining } from "./ui.ts";
 import type { Actions, Ctx, Draft, Tab, Ui } from "./ctx.ts";
 import { formatQuickChips } from "../shared/prefs.ts";
 import { parseImport } from "../shared/import.ts";
 import { LIMITS } from "../shared/validate.ts";
 import { nextMonth, prevMonth } from "../shared/dates.ts";
+import { yearbooks } from "../shared/yearbook.ts";
+import { yearbookPoster } from "./poster.ts";
 import { renderHome, afterHome, renderSaveState } from "./views/home.ts";
 import { renderCalendar } from "./views/calendar.ts";
-import { renderBadges } from "./views/badges.ts";
+import { renderBadges, renderReveal } from "./views/badges.ts";
 import { renderAuth } from "./views/auth.ts";
 import { renderTabbar } from "./views/tabbar.ts";
 import { renderSheets } from "./views/sheets.ts";
@@ -29,6 +30,9 @@ const ui: Ui = {
   placeNew: { country: "", city: "", error: "" },
   settingsOpen: false,
   badge: null,
+  passportOpen: false,
+  yearbookYear: null,
+  reveal: null,
   enter: false,
   anim: null,
   tabDir: null,
@@ -99,22 +103,22 @@ function draftFromRun(date: string): Draft {
 }
 
 function announceBadges(): void {
-  const freshNow = (): { ids: string[]; label: string } | null => {
+  const freshNow = (): string[] | null => {
     const set = derive(store, todayKey()).badges;
     const seen = new Set(loadSeenBadges());
     const ids = set.earnedIds.filter((id) => !seen.has(id));
-    if (ids.length === 0) return null;
-    return { ids, label: ids.length === 1 ? badgeTitle(ids[0], set) : `${ids.length} new badges` };
+    return ids.length > 0 ? ids : null;
   };
   const first = freshNow();
   if (!first) return;
-  ui.fresh = first.ids;
+  ui.fresh = first;
   const show = (): void => {
     // recompute: if the run was undone inside the Undo window the badge is no longer earned
     const next = freshNow();
     if (!next) return;
-    saveSeenBadges([...loadSeenBadges(), ...next.ids]);
-    toast(`Badge earned · ${next.label}`, { duration: 3200 });
+    saveSeenBadges([...loadSeenBadges(), ...next]);
+    ui.reveal = { ids: next, index: 0 };
+    render({ keepScroll: true });
   };
   window.setTimeout(() => {
     if (toastActionActive()) window.setTimeout(() => { if (!toastActionActive()) show(); }, toastActionRemaining() + 250);
@@ -126,6 +130,8 @@ const actions: Actions = {
   openRun(date) {
     ui.settingsOpen = false;
     ui.badge = null;
+    ui.passportOpen = false;
+    ui.yearbookYear = null;
     ui.draft = draftFromRun(date);
     ui.placeOpen = false;
     ui.enter = true;
@@ -140,6 +146,8 @@ const actions: Actions = {
     ui.draft = null;
     ui.placeOpen = false;
     ui.badge = null;
+    ui.passportOpen = false;
+    ui.yearbookYear = null;
     ui.settingsOpen = true;
     ui.enter = true;
     ui.eraseArmed = false;
@@ -156,6 +164,8 @@ const actions: Actions = {
       ui.settingsOpen = false;
       ui.placeOpen = false;
       ui.badge = null;
+      ui.passportOpen = false;
+      ui.yearbookYear = null;
       render();
     });
   },
@@ -166,6 +176,8 @@ const actions: Actions = {
     ui.settingsOpen = false;
     ui.placeOpen = false;
     ui.badge = null;
+    ui.passportOpen = false;
+    ui.yearbookYear = null;
     ui.tabDir = dir ?? null;
     const swap = (): void => render();
     const doc = document as Document & { startViewTransition?: (cb: () => void) => void };
@@ -182,9 +194,48 @@ const actions: Actions = {
     ui.draft = null;
     ui.placeOpen = false;
     ui.settingsOpen = false;
+    ui.passportOpen = false;
+    ui.yearbookYear = null;
     ui.badge = target;
     ui.enter = true;
     render({ keepScroll: true });
+  },
+  openPassport() {
+    ui.draft = null;
+    ui.placeOpen = false;
+    ui.settingsOpen = false;
+    ui.badge = null;
+    ui.yearbookYear = null;
+    ui.passportOpen = true;
+    ui.enter = true;
+    render({ keepScroll: true });
+  },
+  openYearbook(year) {
+    ui.draft = null;
+    ui.placeOpen = false;
+    ui.settingsOpen = false;
+    ui.badge = null;
+    ui.passportOpen = false;
+    ui.yearbookYear = year;
+    ui.enter = true;
+    render({ keepScroll: true });
+  },
+  closeReveal() {
+    const reveal = ui.reveal;
+    if (!reveal) return;
+    ui.reveal = reveal.index + 1 < reveal.ids.length ? { ids: reveal.ids, index: reveal.index + 1 } : null;
+    render({ keepScroll: true });
+  },
+  async exportYearbook(year) {
+    const entry = yearbooks(store.runs(), store.places(), store.rain(), todayKey()).find((y) => y.year === year);
+    if (!entry) return;
+    const blob = await yearbookPoster(entry);
+    if (!blob) {
+      toast("Couldn't build the image.");
+      return;
+    }
+    downloadBlob(`banked-${year}.png`, blob);
+    toast("Yearbook image ready", { duration: 2400, icon: "check" });
   },
   quickBankToday() {
     const date = todayKey();
@@ -517,10 +568,12 @@ function render(opts: { keepScroll?: boolean } = {}): void {
   if (ui.tabDir) view.classList.add(`tab-in-${ui.tabDir}`);
   const dock = ui.tab === "home" ? h("button", { type: "button", class: "dock", onclick: () => actions.openToday() }, icon("plus", 20, 2.2), h("span", {}, "I just ran")) : null;
   const overlay = renderSheets(ctx);
+  const reveal = ui.reveal ? renderReveal(ctx) : null;
   const nodes: HTMLElement[] = [header, view];
   if (dock) nodes.push(h("div", { class: "dock-scrim", "aria-hidden": "true" }), dock);
   nodes.push(renderTabbar(ctx));
   if (overlay) nodes.push(overlay);
+  if (reveal) nodes.push(reveal);
   root.replaceChildren(...nodes);
   if (overlay) {
     const base = overlay.querySelector<HTMLElement>(".sheet-wrap:not(.on-top) .sheet");
@@ -528,7 +581,7 @@ function render(opts: { keepScroll?: boolean } = {}): void {
     const top = overlay.querySelector<HTMLElement>(".sheet-wrap.on-top .sheet");
     if (top) bindSheetDrag(top, () => actions.closeSheet());
   }
-  document.body.classList.toggle("no-scroll", !!overlay);
+  document.body.classList.toggle("no-scroll", !!overlay || !!reveal);
 
   if (ui.tab === "home") afterHome(ctx, view);
 
@@ -538,7 +591,7 @@ function render(opts: { keepScroll?: boolean } = {}): void {
   ui.monthDir = null;
 
   if (opts.keepScroll) window.scrollTo(0, scrollY);
-  else if (!overlay) window.scrollTo(0, 0);
+  else if (!overlay && !reveal) window.scrollTo(0, 0);
 }
 
 store.subscribe(() => {

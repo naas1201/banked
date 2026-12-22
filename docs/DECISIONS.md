@@ -37,8 +37,8 @@ to see what was weighed before changing the code.
 ## Stack
 - **Vanilla TypeScript + CSS, esbuild, no framework.** The whole UI is a handful of view modules of
   DOM helpers and one render function; a framework would add bytes and churn for nothing. The
-  bundle is about 71 kB of JS and 40 kB of CSS at round 2 (round 1 was 55 / 30) with zero runtime
-  dependencies; the build prints the exact sizes on every run.
+  bundle is about 86 kB of JS and 54 kB of CSS at round 3 (round 1 was 55 / 30, round 2 was
+  71 / 40) with zero runtime dependencies; the build prints the exact sizes on every run.
 - **Cloudflare Worker + static assets** (`run_worker_first: ["/api/*"]`) serving the shell and the
   API from one origin. No Pages, no D1, no KV, no R2.
 - **Turso via `@libsql/client/web`**, the maintained libSQL client, talking to `/v2/pipeline`.
@@ -197,3 +197,45 @@ to see what was weighed before changing the code.
   second tap on Save during the sheet close animation is ignored; the badge toast recomputes at
   show time and is skipped if the run was undone, and a plain toast clears the action window;
   reduced motion also zeroes animation delays.
+
+## Badging 2.0 (round 3)
+
+All badge state is derived from the existing four tables (runs, places, rain, settings) — no
+schema change, no migration, nothing new to sync. `src/shared/badges.ts` computes `Metrics`
+(adding streak, comebacks, rain checks, weekend runs, longest run and longest measured km) and
+the 11 career families (47 tiers) plus the season medallion; the client only renders.
+
+- **Medal reveal.** When a save earns unseen badges, the ids are marked seen only when the
+  reveal actually shows, and a full-screen overlay cycles one card per badge. It waits until
+  any Undo action window closes (`actionToastRemaining` + 250 ms) and recomputes at show time,
+  so a run undone inside the window reveals nothing. Dismissed with Next (the last one says
+  Nice). Purely client; `prefers-reduced-motion` collapses every animation. Seen ids stay in
+  localStorage as before.
+- **City-stamp passport.** `src/shared/passport.ts` groups stamps by country: one stamp per
+  place, `stampKeyOf({ placeId, siteId })` returns `placeId` today and `placeId:siteId` when
+  per-city jogging sites exist later, and `cities` counts unique places so several sites in
+  one city stay one stamp. Stamps carry place, date of first run and run count; the sheet is
+  horizontally snapping paper pages (`#f4eddf`), each stamp rotated deterministically from
+  its key (`stampRotation`) and inked from one of three colours. `siteId` and `siteName` are
+  optional fields on the stamp type so adding sites later is additive.
+- **Material ladder.** Six rungs map 1:1 to tier index (`materialOfTier`, `MATERIAL_COUNT =
+  6`): I bronze, II steel, III silver, IV gold, V champagne, VI coral enamel. CSS classes
+  `.mat-1`…`.mat-6` set `--m-ink`/`--m-on` for both themes; medals, tier chips, the reveal
+  coin and the cabinet rungs share them. A completed family (all tiers earned) gets a crown
+  glyph; no separate data.
+- **Six new families.** Streak (3/7/14/30/100 days), Comebacks (a run after 2+ weeks off:
+  1 tier), Rain check artist (1/5/20 checks), Weekender (5/25/100 weekend runs), Longest run
+  (45/60/90/120 min: 4 tiers) and Big day (single-run 10K, half and marathon: 3 tiers) join
+  the existing five (runs, time, measured km, perfect weeks, countries) — 11 families, 47
+  career tiers, plus the unchanged yearly season medallion (150 runs).
+- **Yearbook card + PNG.** `src/shared/yearbook.ts` builds one entry per year with runs:
+  total runs/minutes/km, cities, countries, perfect weeks, best month, longest streak and
+  season medal state. The sheet renders the hierarchy; `exportYearbook` paints a 1080×1350
+  canvas poster (`src/client/poster.ts`, no dependencies) and downloads `banked-<year>.png`
+  via `URL.createObjectURL`. If the canvas fails it toasts and does not fake a file.
+- **Trophy cabinet.** The flat badge grid is replaced by family cards: header (icon, name,
+  current/next, chevron), a shelf row of 48 px medals (earned in full-colour material, locked
+  as dim dashed silhouettes with their numeral still readable) and progress to the next tier.
+  Tapping a rung opens the existing badge sheet.
+- **Bundle.** Round 3 build: app.js about 86.9 kB minified, styles.css about 54.4 kB
+  (round 2 was 71.1 / 40.3); zero runtime dependencies.

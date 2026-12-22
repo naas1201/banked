@@ -1,7 +1,9 @@
 import type { Ctx } from "../ctx.ts";
 import { createRing, h, icon, type RingHandle } from "../ui.ts";
-import { SEASON_THRESHOLD, type FamilyView } from "../../shared/badges.ts";
-import { dayLabel, monthLabel } from "../../shared/dates.ts";
+import { SEASON_THRESHOLD, badgeById, materialOfTier, type FamilyView } from "../../shared/badges.ts";
+import { buildPassport } from "../../shared/passport.ts";
+import { yearbooks } from "../../shared/yearbook.ts";
+import { dayLabel } from "../../shared/dates.ts";
 import { formatDuration } from "../../shared/stats.ts";
 
 const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"];
@@ -10,6 +12,9 @@ const UNITS: Record<string, [string, string]> = {
   runs: ["run", "runs"],
   weeks: ["week", "weeks"],
   countries: ["country", "countries"],
+  days: ["day", "days"],
+  times: ["time", "times"],
+  checks: ["check", "checks"],
 };
 
 function pluralUnit(unit: string, n: number): string {
@@ -35,147 +40,189 @@ function dateFmt(date: string): string {
   return `${dayLabel(date)} ${date.slice(0, 4)}`;
 }
 
-function medallion(glyph: string, tier: string, fresh: boolean): HTMLElement {
+type MedalOpts = { fresh: boolean; locked: boolean; material: number | "season"; crown: boolean };
+
+function medal(glyph: string, tier: string, opts: MedalOpts): HTMLElement {
+  const mat = opts.material === "season" ? "mat-season" : `mat-${opts.material}`;
   return h(
     "span",
-    { class: `medal${fresh ? " is-new" : ""}` },
+    { class: `medal ${mat}${opts.fresh ? " is-new" : ""}${opts.locked ? " is-locked" : ""}` },
     icon(glyph, 26, 1.9),
     tier ? h("span", { class: "medal-tier" }, tier) : null,
+    opts.crown ? h("span", { class: "medal-crown" }, icon("crown", 11, 2.4)) : null,
   );
 }
 
-type ShelfItem = { id: string; title: string; glyph: string; tier: string; date: string; familyKey?: string; threshold?: number; year?: number };
+function cabinetRow(ctx: Ctx, family: FamilyView, fresh: Set<string>): HTMLElement {
+  const earned = family.earnedCount;
+  const total = family.tiers.length;
+  const next = family.next;
+  const prevThreshold = earned > 0 ? family.tiers[earned - 1].threshold : 0;
+  const span = next ? next.threshold - prevThreshold : 1;
+  const ratio = next ? Math.max(0, Math.min(1, (family.value - prevThreshold) / span)) : 1;
+  const slots = h("div", { class: "cab-slots" });
+  family.tiers.forEach((tier, i) => {
+    const freshId = `${family.key}:${tier.threshold}`;
+    const isEarned = tier.earned && tier.earnedDate !== null;
+    slots.appendChild(
+      h(
+        "button",
+        {
+          type: "button",
+          class: `slot${isEarned ? "" : " is-locked"}${fresh.has(freshId) ? " is-new" : ""}`,
+          "aria-label": isEarned
+            ? `${tier.title}, earned ${dateFmt(tier.earnedDate!)}`
+            : `${tier.title}, locked, ${thresholdLabel(family.unit, tier.threshold)}`,
+          title: isEarned ? `${tier.title} · ${dateFmt(tier.earnedDate!)}` : `${tier.title} · ${thresholdLabel(family.unit, tier.threshold)}`,
+          onclick: () => ctx.actions.openBadge({ kind: "family", key: family.key, threshold: tier.threshold }),
+        },
+        medal(family.glyph, ROMAN[i], {
+          fresh: fresh.has(freshId),
+          locked: !isEarned,
+          material: isEarned ? materialOfTier(i) : 0,
+          crown: isEarned && family.crowned,
+        }),
+      ),
+    );
+  });
+  return h(
+    "article",
+    { class: "card cabinet-row" },
+    h(
+      "button",
+      { type: "button", class: "cab-head", "aria-label": `${family.title} badge details`, onclick: () => ctx.actions.openBadge({ kind: "family", key: family.key }) },
+      h(
+        "span",
+        { class: "cab-text" },
+        h("span", { class: "cab-title" }, family.title, family.crowned ? h("span", { class: "cab-crown" }, icon("crown", 14, 2.2)) : null),
+        h("span", { class: "cab-sub" }, next ? `Level ${earned} of ${total} · next at ${thresholdLabel(family.unit, next.threshold)}` : `All ${total} tiers earned`),
+      ),
+      h("span", { class: "cab-value" }, tierLabel(family.unit, family.value)),
+      icon("right", 16, 2),
+    ),
+    slots,
+    h("div", { class: "bar" }, h("i", { style: { width: `${Math.round(ratio * 100)}%` } })),
+    h(
+      "div",
+      { class: "fam-foot" },
+      h("span", {}, next ? `${Math.round(ratio * 100)}% to tier ${ROMAN[earned] ?? earned + 1}` : "all tiers earned"),
+      h("span", {}, next ? `${thresholdLabel(family.unit, Math.max(0, next.remaining))} to go` : "crowned"),
+    ),
+  );
+}
+
+function seasonRow(ctx: Ctx, fresh: Set<string>): HTMLElement {
+  const set = ctx.derived.badges;
+  const year = parseInt(ctx.derived.today.slice(0, 4), 10);
+  const current = set.seasons.find((s) => s.year === year);
+  const count = current?.count ?? 0;
+  const ratio = Math.max(0, Math.min(1, count / SEASON_THRESHOLD));
+  const slots = h("div", { class: "cab-slots" });
+  const earned = set.seasons.filter((s) => s.earnedDate !== null).sort((a, b) => a.year - b.year);
+  for (const season of earned) {
+    slots.appendChild(
+      h(
+        "button",
+        {
+          type: "button",
+          class: `slot${fresh.has(season.id) ? " is-new" : ""}`,
+          "aria-label": `${season.title}, earned ${dateFmt(season.earnedDate!)}`,
+          title: `${season.title} · ${dateFmt(season.earnedDate!)}`,
+          onclick: () => ctx.actions.openBadge({ kind: "season", year: season.year }),
+        },
+        medal("star", String(season.year % 100), { fresh: fresh.has(season.id), locked: false, material: "season", crown: false }),
+      ),
+    );
+  }
+  if (!current?.earnedDate) {
+    slots.appendChild(
+      h(
+        "button",
+        {
+          type: "button",
+          class: "slot is-locked",
+          "aria-label": `Season ${year}, ${count} of ${SEASON_THRESHOLD} runs`,
+          title: `Season ${year} · ${count}/${SEASON_THRESHOLD} runs`,
+          onclick: () => ctx.actions.openBadge({ kind: "season", year }),
+        },
+        medal("star", String(year % 100), { fresh: false, locked: true, material: "season", crown: false }),
+      ),
+    );
+  }
+  return h(
+    "article",
+    { class: "card cabinet-row" },
+    h(
+      "button",
+      { type: "button", class: "cab-head", "aria-label": `Season ${year} badge details`, onclick: () => ctx.actions.openBadge({ kind: "season", year }) },
+      h(
+        "span",
+        { class: "cab-text" },
+        h("span", { class: "cab-title" }, `Season ${year}`, current?.earnedDate ? h("span", { class: "cab-crown" }, icon("star", 14, 2.2)) : null),
+        h("span", { class: "cab-sub" }, current?.earnedDate ? "Earned. Kept forever." : `${SEASON_THRESHOLD} runs in a calendar year`),
+      ),
+      h("span", { class: "cab-value" }, `${count}/${SEASON_THRESHOLD}`),
+      icon("right", 16, 2),
+    ),
+    slots,
+    h("div", { class: "bar" }, h("i", { style: { width: `${Math.round(ratio * 100)}%` } })),
+    h("div", { class: "fam-foot" }, h("span", {}, `${SEASON_THRESHOLD} runs a year`), h("span", {}, "one medallion per season, never removed")),
+  );
+}
 
 export function renderBadges(ctx: Ctx): HTMLElement {
   const set = ctx.derived.badges;
   const fresh = new Set(ctx.ui.fresh);
-
-  const shelfItems: ShelfItem[] = [];
-  for (const family of set.families) {
-    family.tiers.forEach((tier, i) => {
-      if (!tier.earned || !tier.earnedDate) return;
-      shelfItems.push({
-        id: `${family.key}:${tier.threshold}`,
-        title: tier.title,
-        glyph: family.glyph,
-        tier: ROMAN[i],
-        date: tier.earnedDate,
-        familyKey: family.key,
-        threshold: tier.threshold,
-      });
-    });
-  }
-  for (const season of set.seasons) {
-    if (!season.earnedDate) continue;
-    shelfItems.push({ id: season.id, title: season.title, glyph: "star", tier: String(season.year % 100), date: season.earnedDate, year: season.year });
-  }
-  shelfItems.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-
-  const earnedCount = shelfItems.length;
   const totalTiers = set.families.reduce((sum, f) => sum + f.tiers.length, 0);
+  const earnedCount = set.families.reduce((sum, f) => sum + f.earnedCount, 0) + set.seasons.filter((s) => s.earnedDate !== null).length;
+  const pages = buildPassport(ctx.derived.runs, ctx.derived.places);
+  const countries = pages.length;
+  const cities = pages.reduce((n, p) => n + p.cities, 0);
+  const stampRuns = pages.reduce((n, p) => n + p.runs, 0);
 
-  const shelf = h("section", { class: "shelf" });
-  if (shelfItems.length === 0) {
-    shelf.appendChild(
-      h("div", { class: "card empty" }, h("div", { class: "empty-title" }, "No badges yet"), h("div", { class: "empty-sub" }, "Your first run earns First Step.")),
-    );
-  } else {
-    const grid = h("div", { class: "shelf-grid" });
-    for (const item of shelfItems) {
-      const target = item.year !== undefined
-        ? { kind: "season" as const, year: item.year }
-        : { kind: "family" as const, key: item.familyKey!, threshold: item.threshold };
-      grid.appendChild(
-        h(
-          "button",
-          {
-            type: "button",
-            class: "shelf-item",
-            "aria-label": `${item.title}, earned ${monthLabel(item.date.slice(0, 7))}`,
-            onclick: () => ctx.actions.openBadge(target),
-          },
-          medallion(item.glyph, item.tier, fresh.has(item.id)),
-          h("span", { class: "shelf-title" }, item.title),
-          h("span", { class: "shelf-date" }, monthLabel(item.date.slice(0, 7))),
-        ),
-      );
-    }
-    shelf.appendChild(grid);
-  }
-
-  const progress = h("section", { class: "families" });
-  for (const family of set.families) {
-    const earned = family.earnedCount;
-    const prevThreshold = earned > 0 ? family.tiers[earned - 1].threshold : 0;
-    const next = family.next;
-    const span = next ? next.threshold - prevThreshold : 1;
-    const ratio = next ? Math.max(0, Math.min(1, (family.value - prevThreshold) / span)) : 1;
-    const card = h(
-      "button",
-      {
-        type: "button",
-        class: "card fam fam-btn",
-        "aria-label": `${family.title} badge details`,
-        onclick: () => ctx.actions.openBadge({ kind: "family", key: family.key }),
-      },
-      h(
-        "span",
-        { class: "fam-head" },
-        medallion(family.glyph, earned > 0 ? String(earned) : "", false),
-        h(
-          "span",
-          { class: "fam-text" },
-          h("span", { class: "fam-title" }, family.title),
-          h(
-            "span",
-            { class: "fam-sub" },
-            next
-              ? `Level ${earned} of ${family.tiers.length} · next at ${thresholdLabel(family.unit, next.threshold)}`
-              : `All ${family.tiers.length} tiers earned`,
-          ),
-        ),
-        h("span", { class: "fam-value" }, tierLabel(family.unit, family.value)),
-        icon("right", 16, 2),
-      ),
-      h("span", { class: "bar" }, h("i", { style: { width: `${Math.round(ratio * 100)}%` } })),
-      h(
-        "span",
-        { class: "fam-foot" },
-        h("span", {}, `${Math.round(ratio * 100)}% to level ${earned + 1}`),
-        h("span", {}, next ? `${thresholdLabel(family.unit, Math.max(0, next.threshold - family.value))} to go` : "complete"),
-      ),
-    );
-    progress.appendChild(card);
-  }
-
-  const year = parseInt(ctx.derived.today.slice(0, 4), 10);
-  const current = set.seasons.find((s) => s.year === year);
-  const count = current?.count ?? 0;
-  const ratio = Math.min(1, count / SEASON_THRESHOLD);
-  const seasonCard = h(
+  const passportCard = h(
     "button",
     {
       type: "button",
-      class: "card fam fam-btn season-card",
-      "aria-label": `Season ${year} badge details`,
-      onclick: () => ctx.actions.openBadge({ kind: "season", year }),
+      class: "passport-cover",
+      "aria-label": `Passport, ${countries} countries, ${cities} cities`,
+      onclick: () => ctx.actions.openPassport(),
     },
+    h("span", { class: "passport-emblem" }, icon("globe", 22, 1.9)),
     h(
       "span",
-      { class: "fam-head" },
-      medallion("star", String(year % 100), false),
+      { class: "passport-cover-text" },
+      h("span", { class: "passport-cover-title" }, "PASSPORT"),
       h(
         "span",
-        { class: "fam-text" },
-        h("span", { class: "fam-title" }, `Season ${year}`),
-        h("span", { class: "fam-sub" }, current?.earnedDate ? "Earned. Kept forever." : `${SEASON_THRESHOLD} runs in a calendar year`),
+        { class: "passport-cover-sub" },
+        countries === 0 ? "No stamps yet" : `${countries} ${countries === 1 ? "country" : "countries"} · ${cities} ${cities === 1 ? "city" : "cities"}`,
       ),
-      h("span", { class: "fam-value" }, `${count}/${SEASON_THRESHOLD}`),
-      icon("right", 16, 2),
     ),
-    h("span", { class: "bar" }, h("i", { style: { width: `${Math.round(ratio * 100)}%` } })),
-    h("span", { class: "fam-foot" }, h("span", {}, `${SEASON_THRESHOLD} runs a year`), h("span", {}, "one medallion per season, never removed")),
+    h("span", { class: "passport-cover-side" }, `${stampRuns} run${stampRuns === 1 ? "" : "s"}`, icon("right", 16, 2)),
   );
+
+  const cabinet = h("section", { class: "cabinet" });
+  for (const family of set.families) cabinet.appendChild(cabinetRow(ctx, family, fresh));
+  cabinet.appendChild(seasonRow(ctx, fresh));
+
+  const ybs = yearbooks(ctx.derived.runs, ctx.derived.places, ctx.derived.rain, ctx.derived.today);
+  const yearbookGrid = h("div", { class: "yearbook-grid" });
+  for (const yb of ybs) {
+    yearbookGrid.appendChild(
+      h(
+        "button",
+        { type: "button", class: "card yearbook-card", "aria-label": `Yearbook ${yb.year}`, onclick: () => ctx.actions.openYearbook(yb.year) },
+        h("span", { class: "yb-year" }, String(yb.year)),
+        h("span", { class: "yb-main" }, formatDuration(yb.minutes)),
+        h("span", { class: "yb-sub" }, `${yb.runs} run${yb.runs === 1 ? "" : "s"} · ${yb.countries} ${yb.countries === 1 ? "country" : "countries"}`),
+      ),
+    );
+  }
+  const yearbook =
+    ybs.length > 0
+      ? yearbookGrid
+      : h("div", { class: "card empty" }, h("div", { class: "empty-title" }, "No yearbook yet"), h("div", { class: "empty-sub" }, "Your first run starts the yearbook."));
 
   return h(
     "main",
@@ -191,13 +238,65 @@ export function renderBadges(ctx: Ctx): HTMLElement {
         h("span", { class: "badge-copy-sub" }, `of ${totalTiers} career tiers, plus a medal per season`),
       ),
     ),
-    h("div", { class: "section-title" }, shelfItems.length ? "Earned" : "Shelf"),
-    shelf,
-    h("div", { class: "section-title" }, "Next up"),
-    progress,
-    seasonCard,
+    passportCard,
+    h("div", { class: "section-title" }, "Cabinet"),
+    cabinet,
+    h("div", { class: "section-title" }, "Yearbook"),
+    yearbook,
   );
 }
+
+/* ---------- reveal overlay ---------- */
+
+export function renderReveal(ctx: Ctx): HTMLElement | null {
+  const reveal = ctx.ui.reveal;
+  if (!reveal || reveal.ids.length === 0) return null;
+  const info = badgeById(reveal.ids[Math.min(reveal.index, reveal.ids.length - 1)], ctx.derived.badges);
+  if (!info) return null;
+  const mat = info.material === 0 ? "mat-season" : `mat-${info.material}`;
+  const sparks = Array.from({ length: 14 }, (_, i) => {
+    const el = h("i", { class: "reveal-spark" });
+    el.style.setProperty("--i", String(i));
+    return el;
+  });
+  const last = reveal.index >= reveal.ids.length - 1;
+  return h(
+    "div",
+    {
+      class: "reveal",
+      role: "dialog",
+      "aria-modal": "true",
+      "aria-label": `Badge earned: ${info.title}`,
+      onclick: (e: Event) => {
+        const target = e.target as HTMLElement | null;
+        if (typeof e.target === "object" && target && target.classList.contains("reveal")) ctx.actions.closeReveal();
+      },
+    },
+    h("div", { class: "reveal-rays", "aria-hidden": "true" }),
+    h(
+      "div",
+      { class: "reveal-card" },
+      h("div", { class: "reveal-kicker" }, reveal.ids.length > 1 ? `Badge earned · ${reveal.index + 1} of ${reveal.ids.length}` : "Badge earned"),
+      h(
+        "div",
+        { class: "reveal-stage" },
+        h("div", { class: "reveal-sparks", "aria-hidden": "true" }, sparks),
+        h(
+          "div",
+          { class: `reveal-coin ${mat}` },
+          icon(info.glyph, 72, 2),
+          h("span", { class: "reveal-tier" }, info.tierLabel),
+          info.crown ? h("span", { class: "reveal-crown" }, icon("crown", 20, 2.2)) : null,
+        ),
+      ),
+      h("div", { class: "reveal-title" }, info.title),
+      h("div", { class: "reveal-sub" }, `${info.familyTitle}${info.earnedDate ? ` · ${dateFmt(info.earnedDate)}` : ""}`),
+      h("button", { type: "button", class: "primary reveal-btn", onclick: () => ctx.actions.closeReveal() }, last ? "Nice" : "Next"),
+    ),
+  );
+}
+
+/* ---------- detail sheets ---------- */
 
 function sparks(count: number): HTMLElement[] {
   return Array.from({ length: count }, (_, i) => {
@@ -207,9 +306,10 @@ function sparks(count: number): HTMLElement[] {
   });
 }
 
-function heroOrbit(glyph: string, tier: string, percent: number, earned: boolean): HTMLElement {
+function heroOrbit(glyph: string, tier: string, percent: number, earned: boolean, material: number | "season", crown: boolean): HTMLElement {
   const ring: RingHandle = createRing(172, 7, 0);
   requestAnimationFrame(() => requestAnimationFrame(() => ring.setPercent(percent)));
+  const mat = material === "season" ? "mat-season" : `mat-${material}`;
   return h(
     "div",
     { class: `badge-orbit${earned ? " is-earned" : ""}` },
@@ -217,8 +317,9 @@ function heroOrbit(glyph: string, tier: string, percent: number, earned: boolean
     h(
       "div",
       { class: "badge-coin" },
-      h("div", { class: "badge-medal" }, icon(glyph, 46, 2.2)),
+      h("div", { class: `badge-medal ${mat}` }, icon(glyph, 46, 2.2)),
       tier ? h("span", { class: "badge-medal-tier" }, tier) : null,
+      crown ? h("span", { class: "badge-crown" }, icon("crown", 16, 2.2)) : null,
     ),
     earned ? h("div", { class: "sparks", "aria-hidden": "true" }, sparks(10)) : null,
   );
@@ -250,15 +351,16 @@ function familySheet(ctx: Ctx, family: FamilyView, threshold?: number): HTMLElem
   const ratio = next ? Math.max(0, Math.min(1, (family.value - prevThreshold) / span)) : 1;
   const percent = Math.round(ratio * 100);
   const medalTier = earned > 0 ? String(earned) : "";
+  const material = earned > 0 ? materialOfTier(earned - 1) : 1;
   const kicker = selected
     ? `${family.title} · tier ${ROMAN[family.tiers.indexOf(selected)]}`
     : earned > 0
       ? `${family.title} · tier ${ROMAN[earned - 1]} of ${ROMAN[total - 1]}`
       : `${family.title} · no tier yet`;
   const title = selected ? selected.title : family.title;
-  const earnedDate = selected ? selected.earnedDate : (earned > 0 ? family.tiers[earned - 1].earnedDate : null);
+  const earnedDate = selected ? selected.earnedDate : earned > 0 ? family.tiers[earned - 1].earnedDate : null;
 
-  const orbit = heroOrbit(family.glyph, medalTier, percent, earned > 0);
+  const orbit = heroOrbit(family.glyph, medalTier, percent, earned > 0, material, family.crowned);
 
   const stats = h(
     "div",
@@ -278,7 +380,7 @@ function familySheet(ctx: Ctx, family: FamilyView, threshold?: number): HTMLElem
     const isSelected = threshold !== undefined && tier.threshold === threshold;
     const row = h(
       "div",
-      { class: `tier-row is-${state}${isSelected ? " is-selected" : ""}`, role: "listitem" },
+      { class: `tier-row is-${state} mat-${materialOfTier(i)}${isSelected ? " is-selected" : ""}`, role: "listitem" },
       h("span", { class: "tier-num" }, tier.earned ? icon("check", 13, 2.6) : ROMAN[i]),
       h(
         "span",
@@ -318,7 +420,7 @@ function familySheet(ctx: Ctx, family: FamilyView, threshold?: number): HTMLElem
       "div",
       { class: "fam-foot" },
       h("span", {}, next ? `${percent}% to tier ${ROMAN[earned] ?? earned + 1}` : "All tiers earned"),
-      h("span", {}, next ? `${thresholdLabel(family.unit, Math.max(0, next.remaining))} to go` : "complete"),
+      h("span", {}, next ? `${thresholdLabel(family.unit, Math.max(0, next.remaining))} to go` : family.crowned ? "crowned" : "complete"),
     ),
     h("div", { class: "section-title tight" }, "Tiers"),
     ladder,
@@ -334,7 +436,7 @@ function seasonSheet(ctx: Ctx, year: number): HTMLElement {
   const percent = Math.round(ratio * 100);
   const title = `Season ${year}`;
 
-  const orbit = heroOrbit("star", String(year % 100), percent, earnedDate !== null);
+  const orbit = heroOrbit("star", String(year % 100), percent, earnedDate !== null, "season", false);
   const stats = h(
     "div",
     { class: "badge-stats" },

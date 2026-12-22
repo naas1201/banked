@@ -69,6 +69,8 @@ const ICONS: Record<string, Shape[]> = {
   upload: [{ d: "M12 16V5" }, { d: "M8 8.5L12 4.5l4 4" }, { d: "M5 19h14" }],
   lock: [{ d: "M6 11h12a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z" }, { d: "M9 11V8a3 3 0 0 1 6 0v3" }],
   pencil: [{ d: "M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1z" }, { d: "M14 7l3 3" }],
+  crown: [{ d: "M4 17l2-9 4 4 2-7 2 7 4-4 2 9z" }, { d: "M4 20h16" }],
+  passport: [{ d: "M6 4h12a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" }, { c: [12, 10, 3] }, { d: "M9 17h6" }],
 };
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -258,14 +260,17 @@ export function animateSheetOut(el: HTMLElement, done: () => void): void {
   window.setTimeout(finish, 320);
 }
 
-export function downloadFile(name: string, content: string, type = "application/json"): void {
-  const blob = new Blob([content], { type });
+export function downloadBlob(name: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const a = h("a", { href: url, download: name });
   document.body.appendChild(a);
   a.click();
   a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+export function downloadFile(name: string, content: string, type = "application/json"): void {
+  downloadBlob(name, new Blob([content], { type }));
 }
 
 /** Swipe the sheet down to dismiss, iOS style. Taps are never intercepted. */

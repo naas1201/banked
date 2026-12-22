@@ -33,8 +33,22 @@ Banked makes that number the first-class record:
   last run's minutes and place. One tap, with an Undo toast if you mis-tap.
 - **Short notes.** One optional line per run (60 characters) for context, shown on the today card
   and in the recent list.
+- **Medal reveal.** Earn a new badge and a full-screen reveal takes over once the Undo window
+  closes: the medal flips in over a sunburst with sparks, struck in its material, and one Next
+  tap steps through each new badge.
 - **Badge details.** Tap any badge, family or season medal to see its progress ring, earned
   dates, and the full tier ladder.
+- **Materials by tier.** Every rung has its own metal: bronze, steel, silver, gold, champagne
+  and a coral enamel crown for a completed family.
+- **Trophy cabinet.** Badges sit on family shelves (47 career tiers across 11 families, plus a
+  yearly season medallion); locked rungs stay visible as dim silhouettes so the next one is
+  always in sight.
+- **City-stamp passport.** Every place you have run in becomes a rotatable ink stamp on a
+  paper page grouped by country; repeated years of running in one city fill its page. Stamps
+  are keyed so a future per-city jogging site becomes the same city stamp with the site
+  underneath.
+- **Yearbook card.** Every year with runs gets a card (minutes, km, places, countries, best
+  day); export it as a 1080×1350 PNG poster.
 - **Native gestures.** Swipe between Bank, Log and Badges; swipe the month grid on Log to change
   month.
 - **Backfill.** Tap any empty day in the month grid to log a run you forgot, or edit the day
@@ -48,9 +62,10 @@ Banked makes that number the first-class record:
   with the same rules as the server and merged last-write-wins.
 - **Places, country by country.** Saved as country + city, resumed automatically, and collected
   as a long-running list.
-- **Badges that last years.** Career tiers that level up across years (runs, time banked,
-  measured km, perfect weeks, places) plus one season medallion per calendar year in which you
-  bank 150 runs.
+- **Badges that last years.** Eleven career families that level up across years (runs, time
+  banked, measured km, perfect weeks, places, countries, streaks, comebacks, rain checks,
+  weekend runs, big days) plus one season medallion per calendar year in which you bank 150
+  runs.
 - **Works with bad signal.** Everything is saved on the phone first and synced when the
   network returns. The access key never expires.
 - **Installs like an app.** Add to Home Screen on iOS Safari; runs offline from a versioned
@@ -61,7 +76,7 @@ Banked makes that number the first-class record:
 
 | Layer | Choice | Why |
 | --- | --- | --- |
-| Client | Vanilla TypeScript + CSS, bundled by esbuild | Zero runtime dependencies, about 70 kB of JS (the build prints exact sizes) |
+| Client | Vanilla TypeScript + CSS, bundled by esbuild | Zero runtime dependencies, about 86 kB of JS and 54 kB of CSS (the build prints exact sizes) |
 | Host | Cloudflare Worker with static assets | One origin serves the shell and the API |
 | Storage | Turso / libSQL via `@libsql/client/web` | Portable SQLite tables, one small database |
 | Sync | Push dirty rows, pull since a cursor, last-write-wins | Boring, idempotent, retry-safe |
@@ -169,7 +184,7 @@ Response: `{ "serverTime": <ms>, "since": { ... }, "changes": { "runs": [...], "
 
 ```bash
 npm run typecheck          # tsc --noEmit, strict, no unused locals
-npm test                   # unit suite: dates, streaks, badges, sync merge, validation, retries
+npm test                   # unit suite: dates, streaks, badges/materials/passport/yearbook, sync merge, validation, retries
 npm run test:integration   # spawns turso dev and drives the real Worker fetch handler
 ```
 
@@ -181,8 +196,8 @@ a real libSQL server rather than a fake.
 
 ```
 src/shared/     pure logic shared by client, Worker and tests
-                dates, stats (streak, totals), badges, places, sync merge, validation
-src/client/     the PWA: store, sync engine, api client, views, styles
+                dates, stats (streak, totals), badges, passport, yearbook, places, sync merge, validation
+src/client/     the PWA: store, sync engine, api client, views (cabinet, passport, yearbook), poster canvas, styles
 src/worker/     Worker fetch handler and the libSQL queries
 migrations/     versioned SQL, applied by scripts/migrate.ts
 public/         icons, manifest, robots.txt, service worker template
@@ -215,8 +230,10 @@ docs/           screenshot, design decisions
 
 Deliberate for a single-owner app: last-write-wins on client clocks (one phone is assumed),
 rain checks cannot be placed in the future, no weekend scheduling, no pagination on pull, no
-push notifications, no social features. Notes are plain text capped at 60 characters. See
-[docs/DECISIONS.md](docs/DECISIONS.md) for the full list and the reasoning.
+push notifications, no social features, no GPS or time-of-day analytics. Notes are plain text
+capped at 60 characters. The passport anticipates a per-city jogging site field when one
+exists; there is no site field yet. See [docs/DECISIONS.md](docs/DECISIONS.md) for the full
+list and the reasoning.
 
 ## License
 

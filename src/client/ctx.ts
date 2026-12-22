@@ -33,6 +33,9 @@ export type Ui = {
   placeNew: { country: string; city: string; error: string };
   settingsOpen: boolean;
   badge: BadgeTarget | null;
+  passportOpen: boolean;
+  yearbookYear: number | null;
+  reveal: { ids: string[]; index: number } | null;
   enter: boolean;
   anim: Anim | null;
   tabDir: "left" | "right" | null;
@@ -52,6 +55,10 @@ export type Actions = {
   setTab(tab: Tab, dir?: "left" | "right"): void;
   setMonth(key: string, dir?: "left" | "right"): void;
   openBadge(target: BadgeTarget): void;
+  openPassport(): void;
+  openYearbook(year: number): void;
+  closeReveal(): void;
+  exportYearbook(year: number): Promise<void>;
   quickBankToday(): void;
   draftSetDate(date: string): void;
   draftSetKmOpen(open: boolean): void;

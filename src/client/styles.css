@@ -2509,3 +2509,752 @@ button.shelf-item {
     transform: none;
   }
 }
+
+/* ================= Badging 2.0 (round 3) ================= */
+
+/* materials by tier */
+.mat-1 { --m-ink: #a85a2b; --m-on: #1b120a; }
+.mat-2 { --m-ink: #5c6875; --m-on: #0f1419; }
+.mat-3 { --m-ink: #7c8792; --m-on: #10151a; }
+.mat-4 { --m-ink: #a8780f; --m-on: #1f1604; }
+.mat-5 { --m-ink: #9a7b3f; --m-on: #1a1408; }
+.mat-6 { --m-ink: #e5541c; --m-on: #1d0a03; }
+.mat-season { --m-ink: #b07f12; --m-on: #1f1604; }
+
+@media (prefers-color-scheme: dark) {
+  .mat-1 { --m-ink: #d38c62; --m-on: #1c1109; }
+  .mat-2 { --m-ink: #a7b3c1; --m-on: #0e1318; }
+  .mat-3 { --m-ink: #cfd6dd; --m-on: #10151a; }
+  .mat-4 { --m-ink: #e7b743; --m-on: #1f1604; }
+  .mat-5 { --m-ink: #e5cd9c; --m-on: #1a1408; }
+  .mat-6 { --m-ink: #ff8a5c; --m-on: #1e0b04; }
+  .mat-season { --m-ink: #ffd166; --m-on: #221703; }
+}
+
+.medal[class*="mat-"],
+.badge-medal[class*="mat-"],
+.reveal-coin[class*="mat-"] {
+  color: var(--m-ink);
+  border-color: color-mix(in srgb, var(--m-ink) 48%, transparent);
+  background: radial-gradient(circle at 32% 26%, color-mix(in srgb, var(--m-ink) 28%, transparent), color-mix(in srgb, var(--m-ink) 9%, var(--card)));
+}
+
+.medal-tier,
+.badge-medal-tier,
+.reveal-tier {
+  background: var(--m-ink, var(--accent));
+  color: var(--m-on, var(--accent-ink));
+}
+
+.medal-crown {
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  color: var(--m-ink, var(--accent));
+  background: var(--card);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.medal-crown .ico {
+  width: 11px;
+  height: 11px;
+}
+
+.badge-crown {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--card);
+  color: var(--m-ink, var(--accent));
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+/* trophy cabinet */
+.cabinet {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cabinet-row {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cab-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  color: inherit;
+}
+
+.cab-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.cab-title {
+  font-size: 15.5px;
+  font-weight: 680;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.cab-crown {
+  display: inline-flex;
+  color: var(--accent);
+}
+
+.cab-sub {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cab-value {
+  font-size: 14.5px;
+  font-weight: 720;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cab-head .ico {
+  color: var(--muted);
+  flex: none;
+}
+
+.cab-slots {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  justify-content: space-between;
+  padding: 8px 2px 18px;
+  position: relative;
+}
+
+.cab-slots::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 4px;
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--ink) 10%, var(--paper-2)), color-mix(in srgb, var(--ink) 17%, var(--paper-2)));
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--ink) 12%, transparent), 0 6px 10px -8px rgba(0, 0, 0, 0.5);
+}
+
+.slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0;
+  flex: 1 1 0;
+  position: relative;
+  z-index: 1;
+  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.slot:active {
+  transform: scale(0.9);
+  transition-duration: 0.07s;
+}
+
+.slot .medal {
+  width: 48px;
+  height: 48px;
+}
+
+.slot .medal .ico {
+  width: 21px;
+  height: 21px;
+}
+
+.slot .medal-tier {
+  min-width: 18px;
+  height: 16px;
+  font-size: 8.5px;
+  bottom: -5px;
+  right: -4px;
+  padding: 0 4px;
+  border-radius: 8px;
+}
+
+.slot.is-locked .medal,
+.medal.is-locked {
+  color: var(--muted);
+  border: 1.5px dashed var(--line);
+  background: var(--paper-2);
+  opacity: 0.85;
+}
+
+.slot.is-locked .medal-tier {
+  background: var(--card);
+  color: var(--ink-2);
+  box-shadow: 0 0 0 1px var(--line);
+  font-size: 9px;
+  min-width: 19px;
+  height: 17px;
+}
+
+/* passport cover card */
+.passport-cover {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  border: 1px solid #2b3d46;
+  background:
+    radial-gradient(circle at 20% 20%, rgba(233, 216, 166, 0.16), transparent 55%),
+    repeating-radial-gradient(circle at 85% 120%, rgba(233, 216, 166, 0.06) 0 2px, transparent 2px 9px),
+    linear-gradient(135deg, #1c2b33, #0f1a20);
+  color: #ecdcab;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.passport-cover::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border-radius: calc(var(--radius) - 6px);
+  border: 1px solid rgba(233, 216, 166, 0.28);
+  pointer-events: none;
+}
+
+.passport-cover:active {
+  transform: scale(0.985);
+}
+
+.passport-cover .ico {
+  color: inherit;
+}
+
+.passport-emblem {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid rgba(233, 216, 166, 0.55);
+  flex: none;
+}
+
+.passport-cover-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.passport-cover-title {
+  font-size: 14px;
+  font-weight: 760;
+  letter-spacing: 0.24em;
+}
+
+.passport-cover-sub {
+  font-size: 12px;
+  color: rgba(236, 220, 171, 0.72);
+}
+
+.passport-cover-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 650;
+  color: rgba(236, 220, 171, 0.8);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* passport sheet */
+.passport-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: center;
+  font-size: 12.5px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.passport-pages {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding: 4px 2px 10px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.passport-pages::-webkit-scrollbar {
+  display: none;
+}
+
+.passport-page {
+  flex: 0 0 86%;
+  scroll-snap-align: center;
+  background: #f4eddf;
+  color: #2a2018;
+  border-radius: 18px;
+  padding: 16px 16px 12px;
+  min-height: 330px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 18px 34px -20px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(42, 32, 24, 0.08);
+  position: relative;
+  overflow: hidden;
+}
+
+.passport-page::before {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(42, 32, 24, 0.16);
+  pointer-events: none;
+}
+
+.passport-page-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  position: relative;
+}
+
+.passport-page-num {
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  color: rgba(42, 32, 24, 0.5);
+  font-weight: 700;
+}
+
+.passport-page-country {
+  font-size: 22px;
+  font-weight: 760;
+  letter-spacing: -0.01em;
+}
+
+.passport-page-meta {
+  font-size: 12px;
+  color: rgba(42, 32, 24, 0.62);
+}
+
+.passport-stamps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 6px 2px 4px;
+}
+
+.passport-page-foot {
+  margin-top: auto;
+  font-size: 11.5px;
+  color: rgba(42, 32, 24, 0.55);
+  border-top: 1px solid rgba(42, 32, 24, 0.12);
+  padding-top: 8px;
+}
+
+.passport-hint {
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.passport-empty {
+  padding: 20px;
+}
+
+.passport-stamp {
+  --ink: #b3522a;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  color: var(--ink);
+  border: 2px dashed currentColor;
+  outline: 1.5px solid currentColor;
+  outline-offset: -7px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 1px;
+  padding: 8px;
+  transform: rotate(var(--rot, 0deg));
+  opacity: 0.9;
+  flex: none;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+.passport-stamp.ink-a {
+  --ink: #b3522a;
+}
+
+.passport-stamp.ink-b {
+  --ink: #24586b;
+}
+
+.passport-stamp.ink-c {
+  --ink: #5c6b2f;
+}
+
+.stamp-country {
+  font-size: 7.5px;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+}
+
+.stamp-city {
+  font-size: 11.5px;
+  font-weight: 780;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.1;
+}
+
+.stamp-site {
+  font-size: 8px;
+  opacity: 0.8;
+}
+
+.stamp-date {
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  opacity: 0.8;
+}
+
+.stamp-runs {
+  font-size: 8.5px;
+  font-weight: 650;
+  opacity: 0.75;
+}
+
+/* yearbook */
+.yearbook-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.yearbook-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 14px 16px;
+  text-align: left;
+  color: inherit;
+  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.yearbook-card:active {
+  transform: scale(0.97);
+  transition-duration: 0.07s;
+}
+
+.yb-year {
+  font-size: 30px;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  color: var(--accent);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.yb-main {
+  font-size: 16px;
+  font-weight: 720;
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+
+.yb-sub {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.yb-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 0 6px;
+  text-align: center;
+}
+
+.yb-hero-year {
+  font-size: 54px;
+  font-weight: 760;
+  letter-spacing: -0.04em;
+  color: var(--accent);
+  line-height: 1;
+}
+
+.yb-hero-total {
+  font-size: 30px;
+  font-weight: 740;
+  font-variant-numeric: tabular-nums;
+  margin-top: 4px;
+}
+
+.yb-hero-best {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.yb-stats {
+  margin-top: 2px;
+}
+
+.yb-season {
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.yb-season.is-earned {
+  color: var(--accent);
+}
+
+.primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.primary .ico {
+  flex: none;
+}
+
+.sheet {
+  scrollbar-width: none;
+}
+
+.sheet::-webkit-scrollbar {
+  display: none;
+}
+
+/* medal reveal overlay */
+.reveal {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 28px;
+  background: radial-gradient(circle at 50% 38%, rgba(255, 106, 51, 0.18), transparent 45%), rgba(9, 8, 7, 0.88);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  animation: reveal-fade 0.25s ease both;
+}
+
+.reveal-rays {
+  position: absolute;
+  inset: -60%;
+  pointer-events: none;
+  opacity: 0.55;
+  background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255, 106, 51, 0.22) 0deg 6deg, transparent 6deg 20deg);
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 0 20%, rgba(0,0,0,.5) 42%, transparent 62%);
+  mask-image: radial-gradient(circle at 50% 50%, #000 0 20%, rgba(0,0,0,.5) 42%, transparent 62%);
+  animation: reveal-rays 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) both, reveal-rays-spin 28s linear 1.4s infinite;
+}
+
+@keyframes reveal-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes reveal-rays {
+  from {
+    opacity: 0;
+    transform: scale(0.6) rotate(-18deg);
+  }
+  to {
+    opacity: 0.55;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes reveal-rays-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.reveal-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+  max-width: 330px;
+  width: 100%;
+}
+
+.reveal-kicker {
+  font-size: 11.5px;
+  font-weight: 750;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent-2);
+}
+
+.reveal-stage {
+  position: relative;
+  width: 200px;
+  height: 200px;
+  display: grid;
+  place-items: center;
+  margin: 6px 0 2px;
+}
+
+.reveal-sparks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.reveal-spark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px;
+  border-radius: 50%;
+  background: var(--accent-2);
+  opacity: 0;
+}
+
+.reveal .reveal-spark {
+  animation: reveal-spark 1s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: calc(0.35s + var(--i) * 24ms);
+}
+
+@keyframes reveal-spark {
+  0% {
+    opacity: 0;
+    transform: rotate(calc(var(--i) * 25.7deg)) translateY(-40px) scale(0.3);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(calc(var(--i) * 25.7deg)) translateY(-128px) scale(1);
+  }
+}
+
+.reveal-coin {
+  position: relative;
+  width: 148px;
+  height: 148px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.reveal-coin .ico {
+  width: 66px;
+  height: 66px;
+  filter: drop-shadow(0 3px 10px rgba(0, 0, 0, 0.35));
+}
+
+.reveal-coin::after {
+  content: "";
+  position: absolute;
+  inset: -40% auto -40% -60%;
+  width: 55%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  transform: translateX(-160%) rotate(12deg);
+  animation: badge-shine 1.15s 0.5s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.reveal-tier {
+  position: absolute;
+  bottom: 6px;
+  right: 50%;
+  transform: translateX(50%);
+  min-width: 30px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 13px;
+  font-size: 12px;
+  font-weight: 760;
+  display: grid;
+  place-items: center;
+}
+
+.reveal-crown {
+  position: absolute;
+  top: 6px;
+  right: 50%;
+  transform: translateX(50%);
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--m-ink, var(--accent));
+  display: grid;
+  place-items: center;
+}
+
+.reveal-title {
+  font-size: 27px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  margin-top: 4px;
+}
+
+.reveal-sub {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.reveal-btn {
+  max-width: 200px;
+  margin-top: 12px;
+}

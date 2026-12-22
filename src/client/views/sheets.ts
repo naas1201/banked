@@ -6,6 +6,8 @@ import { storageIsPersistent } from "../store.ts";
 import { medianPace } from "../../shared/stats.ts";
 import { LIMITS } from "../../shared/validate.ts";
 import { renderBadgeSheet } from "./badges.ts";
+import { renderPassportSheet } from "./passport.ts";
+import { renderYearbookSheet } from "./yearbook.ts";
 
 function patchDraftNumbers(root: HTMLElement, minutes: string): void {
   const save = root.querySelector<HTMLElement>("#save-run");
@@ -486,6 +488,11 @@ export function renderSheets(ctx: Ctx): HTMLElement | null {
   } else if (ctx.ui.badge) {
     const badge = renderBadgeSheet(ctx);
     if (badge) sheets.push(badge);
+  } else if (ctx.ui.passportOpen) {
+    sheets.push(renderPassportSheet(ctx));
+  } else if (ctx.ui.yearbookYear !== null) {
+    const yearbook = renderYearbookSheet(ctx);
+    if (yearbook) sheets.push(yearbook);
   }
   if (sheets.length === 0) return null;
   const overlay = h("div", { class: "overlay", id: "overlay" });
