@@ -1,4 +1,4 @@
-import type { ChangeSet, Cursors, Place, RainCheck, Run, Setting, SyncRequest } from "./types.ts";
+import type { ChangeSet, Cursors, Place, RainCheck, Run, Setting, Site, SyncRequest } from "./types.ts";
 import { weekday } from "./dates.ts";
 import { isValidDate } from "./dates.ts";
 
@@ -10,7 +10,7 @@ export const LIMITS = {
   settingValueLen: 200,
   minutesMax: 1440,
   kmMax: 200,
-  push: { runs: 5000, places: 2000, rain: 2000, settings: 500 },
+  push: { runs: 5000, places: 2000, sites: 1000, rain: 2000, settings: 500 },
   totalRows: 8000,
   bodyBytes: 2_000_000,
   timeMax: 4102444800000, // 2100-01-01
@@ -58,12 +58,13 @@ export function cleanRun(raw: unknown): Run | null {
     km = Math.round(r.km * 100) / 100;
   }
   const placeId = r.placeId === "" || r.placeId === undefined || r.placeId === null ? "" : cleanId(r.placeId);
+  const siteId = r.siteId === "" || r.siteId === undefined || r.siteId === null ? "" : cleanId(r.siteId);
   const note = cleanText(r.note ?? "", LIMITS.noteLen);
   const deleted = cleanFlag(r.deleted ?? 0);
   const createdAt = cleanTime(r.createdAt);
   const updatedAt = cleanTime(r.updatedAt);
-  if (!id || !date || minutes === null || placeId === null || note === null || deleted === null || createdAt === null || updatedAt === null) return null;
-  return { id, date, minutes, km, placeId, note, deleted, createdAt, updatedAt: Math.max(updatedAt, createdAt) };
+  if (!id || !date || minutes === null || placeId === null || siteId === null || note === null || deleted === null || createdAt === null || updatedAt === null) return null;
+  return { id, date, minutes, km, placeId, siteId, note, deleted, createdAt, updatedAt: Math.max(updatedAt, createdAt) };
 }
 
 export function cleanPlace(raw: unknown): Place | null {
@@ -77,6 +78,19 @@ export function cleanPlace(raw: unknown): Place | null {
   const updatedAt = cleanTime(p.updatedAt);
   if (!id || !country || !city || deleted === null || createdAt === null || updatedAt === null) return null;
   return { id, country, city, deleted, createdAt, updatedAt: Math.max(updatedAt, createdAt) };
+}
+
+export function cleanSite(raw: unknown): Site | null {
+  if (!raw || typeof raw !== "object") return null;
+  const s = raw as Record<string, unknown>;
+  const id = cleanId(s.id);
+  const placeId = typeof s.placeId === "string" && s.placeId.length > 0 ? cleanId(s.placeId) : null;
+  const name = cleanText(s.name, LIMITS.nameLen, 1);
+  const deleted = cleanFlag(s.deleted ?? 0);
+  const createdAt = cleanTime(s.createdAt);
+  const updatedAt = cleanTime(s.updatedAt);
+  if (!id || !placeId || !name || deleted === null || createdAt === null || updatedAt === null) return null;
+  return { id, placeId, name, deleted, createdAt, updatedAt: Math.max(updatedAt, createdAt) };
 }
 
 export function cleanRain(raw: unknown, today: string): RainCheck | null {
@@ -115,13 +129,15 @@ export function cleanChangeSet(raw: unknown, today: string): ChangeSet | null {
   const list = (v: unknown): unknown[] => (v === undefined || v === null ? [] : Array.isArray(v) ? v : [null] as unknown[]);
   const runsRaw = list(c.runs);
   const placesRaw = list(c.places);
+  const sitesRaw = list(c.sites);
   const rainRaw = list(c.rain);
   const settingsRaw = list(c.settings);
   if (runsRaw.length > LIMITS.push.runs) return null;
   if (placesRaw.length > LIMITS.push.places) return null;
+  if (sitesRaw.length > LIMITS.push.sites) return null;
   if (rainRaw.length > LIMITS.push.rain) return null;
   if (settingsRaw.length > LIMITS.push.settings) return null;
-  if (runsRaw.length + placesRaw.length + rainRaw.length + settingsRaw.length > LIMITS.totalRows) return null;
+  if (runsRaw.length + placesRaw.length + sitesRaw.length + rainRaw.length + settingsRaw.length > LIMITS.totalRows) return null;
 
   const runs: Run[] = [];
   for (const r of runsRaw) {
@@ -135,6 +151,12 @@ export function cleanChangeSet(raw: unknown, today: string): ChangeSet | null {
     if (!clean) return null;
     places.push(clean);
   }
+  const sites: Site[] = [];
+  for (const r of sitesRaw) {
+    const clean = cleanSite(r);
+    if (!clean) return null;
+    sites.push(clean);
+  }
   const rain: RainCheck[] = [];
   for (const r of rainRaw) {
     const clean = cleanRain(r, today);
@@ -147,27 +169,28 @@ export function cleanChangeSet(raw: unknown, today: string): ChangeSet | null {
     if (!clean) return null;
     settings.push(clean);
   }
-  return { runs, places, rain, settings };
+  return { runs, places, sites, rain, settings };
 }
 
-function cleanCursors(raw: unknown): Cursors | null {
-  if (raw === undefined || raw === null) return { runs: 0, places: 0, rain: 0, settings: 0 };
+export function cleanCursors(raw: unknown): Cursors | null {
+  if (raw === undefined || raw === null) return { runs: 0, places: 0, sites: 0, rain: 0, settings: 0 };
   if (typeof raw !== "object" || Array.isArray(raw)) return null;
   const c = raw as Record<string, unknown>;
   const one = (v: unknown): number | null => (v === undefined || v === null ? 0 : typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= LIMITS.timeMax ? v : null);
   const runs = one(c.runs);
   const places = one(c.places);
+  const sites = one(c.sites);
   const rain = one(c.rain);
   const settings = one(c.settings);
-  if (runs === null || places === null || rain === null || settings === null) return null;
-  return { runs, places, rain, settings };
+  if (runs === null || places === null || sites === null || rain === null || settings === null) return null;
+  return { runs, places, sites, rain, settings };
 }
 
 export function cleanSyncRequest(raw: unknown, today: string): SyncRequest | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
   const since = cleanCursors(r.since);
-  const changes = r.changes === undefined ? { runs: [], places: [], rain: [], settings: [] } : cleanChangeSet(r.changes, today);
+  const changes = r.changes === undefined ? { runs: [], places: [], sites: [], rain: [], settings: [] } : cleanChangeSet(r.changes, today);
   if (!since || !changes) return null;
   return { since, changes };
 }

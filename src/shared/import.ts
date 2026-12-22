@@ -1,5 +1,5 @@
-import type { Place, RainCheck, Run, Setting } from "./types.ts";
-import { LIMITS, cleanPlace, cleanRain, cleanRun, cleanSetting } from "./validate.ts";
+import type { Place, RainCheck, Run, Setting, Site } from "./types.ts";
+import { LIMITS, cleanPlace, cleanRain, cleanRun, cleanSetting, cleanSite } from "./validate.ts";
 
 /**
  * A file is imported in full into the local store and every accepted row is pushed by the next
@@ -15,6 +15,7 @@ const FUTURE_SKEW_MS = 86_400_000;
 export type ImportPayload = {
   runs: Run[];
   places: Place[];
+  sites: Site[];
   rain: RainCheck[];
   settings: Setting[];
   skipped: number;
@@ -41,7 +42,7 @@ export function parseImport(text: string, today: string): ImportResult {
   }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, error: NOT_EXPORT };
   const obj = raw as Record<string, unknown>;
-  if (!["runs", "places", "rain", "settings"].some((k) => obj[k] !== undefined)) {
+  if (!["runs", "places", "sites", "rain", "settings"].some((k) => obj[k] !== undefined)) {
     return { ok: false, error: NOT_EXPORT };
   }
   const list = (value: unknown): unknown[] | null => {
@@ -50,8 +51,9 @@ export function parseImport(text: string, today: string): ImportResult {
   };
   const runsRaw = list(obj.runs);
   const placesRaw = list(obj.places);
+  const sitesRaw = list(obj.sites);
   const rainRaw = list(obj.rain);
-  if (!runsRaw || !placesRaw || !rainRaw) return { ok: false, error: NOT_EXPORT };
+  if (!runsRaw || !placesRaw || !sitesRaw || !rainRaw) return { ok: false, error: NOT_EXPORT };
 
   let settingsRaw: unknown[] = [];
   const settingsValue = obj.settings;
@@ -67,11 +69,12 @@ export function parseImport(text: string, today: string): ImportResult {
     }
   }
 
-  const total = runsRaw.length + placesRaw.length + rainRaw.length + settingsRaw.length;
+  const total = runsRaw.length + placesRaw.length + sitesRaw.length + rainRaw.length + settingsRaw.length;
   if (
     total > LIMITS.totalRows ||
     runsRaw.length > LIMITS.push.runs ||
     placesRaw.length > LIMITS.push.places ||
+    sitesRaw.length > LIMITS.push.sites ||
     rainRaw.length > LIMITS.push.rain ||
     settingsRaw.length > LIMITS.push.settings
   ) {
@@ -95,6 +98,12 @@ export function parseImport(text: string, today: string): ImportResult {
     if (clean && plausible(clean)) places.push(clean);
     else skipped += 1;
   }
+  const sites: Site[] = [];
+  for (const row of sitesRaw) {
+    const clean = cleanSite(row);
+    if (clean && plausible(clean)) sites.push(clean);
+    else skipped += 1;
+  }
   const rain: RainCheck[] = [];
   for (const row of rainRaw) {
     const clean = cleanRain(row, today);
@@ -107,5 +116,5 @@ export function parseImport(text: string, today: string): ImportResult {
     if (clean) settings.push(clean);
     else skipped += 1;
   }
-  return { ok: true, payload: { runs, places, rain, settings, skipped } };
+  return { ok: true, payload: { runs, places, sites, rain, settings, skipped } };
 }

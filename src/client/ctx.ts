@@ -9,6 +9,7 @@ export type Draft = {
   km: string;
   kmOpen: boolean;
   placeId: string;
+  siteId: string;
   note: string;
   runId: string | null;
 };
@@ -31,6 +32,8 @@ export type Ui = {
   draft: Draft | null;
   placeOpen: boolean;
   placeNew: { country: string; city: string; error: string };
+  siteOpen: boolean;
+  siteNew: { name: string; error: string };
   settingsOpen: boolean;
   badge: BadgeTarget | null;
   passportOpen: boolean;
@@ -70,6 +73,10 @@ export type Actions = {
   closePlacePicker(): void;
   placeNewSubmit(): void;
   placeRemove(id: string): void;
+  openSitePicker(): void;
+  closeSitePicker(): void;
+  draftSelectSite(id: string): void;
+  siteNewSubmit(): void;
   toggleRainToday(): void;
   setGoal(next: number): void;
   setQuickChip(index: number, raw: string): void;

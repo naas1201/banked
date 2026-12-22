@@ -1475,6 +1475,10 @@ p {
   gap: 10px;
 }
 
+.field-row.single {
+  grid-template-columns: 1fr;
+}
+
 .field {
   height: 50px;
   border-radius: 16px;

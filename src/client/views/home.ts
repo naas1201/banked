@@ -72,11 +72,13 @@ function todayCard(ctx: Ctx): HTMLElement {
   const rain = ctx.store.hasRain(today);
   const scheduled = weekday(today) <= 5;
   const placeMap = ctx.store.placeMap();
+  const siteMap = ctx.store.siteMap();
   const eyebrow = `Today · ${dayLabel(today)}`;
 
   if (runs.length > 0) {
     const run = runs[0];
     const place = placeMap.get(run.placeId);
+    const site = run.siteId ? siteMap.get(run.siteId) : undefined;
     const totalMinutes = runs.reduce((sum, r) => sum + r.minutes, 0);
     return h(
       "section",
@@ -92,7 +94,7 @@ function todayCard(ctx: Ctx): HTMLElement {
           h(
             "div",
             { class: "today-sub" },
-            [place ? `${place.city}, ${place.country}` : "No place", run.km !== null ? `${run.km} km` : null].filter(Boolean).join(" · "),
+            [place ? `${place.city}, ${place.country}` : "No place", site ? site.name : null, run.km !== null ? `${run.km} km` : null].filter(Boolean).join(" · "),
           ),
           runs.some((r) => r.note) ? h("div", { class: "today-note" }, runs.find((r) => r.note)!.note) : null,
         ),
@@ -235,6 +237,7 @@ function career(ctx: Ctx): HTMLElement {
 function recent(ctx: Ctx): HTMLElement {
   const runs = ctx.derived.runs.slice().sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.createdAt - a.createdAt));
   const placeMap = ctx.store.placeMap();
+  const siteMap = ctx.store.siteMap();
   const section = h("section", { class: "recent" }, h("div", { class: "section-title" }, "Recent"));
   if (runs.length === 0) {
     section.appendChild(
@@ -250,6 +253,7 @@ function recent(ctx: Ctx): HTMLElement {
   const list = h("div", { class: "card list" });
   for (const run of runs.slice(0, 5)) {
     const place = placeMap.get(run.placeId);
+    const site = run.siteId ? siteMap.get(run.siteId) : undefined;
     list.appendChild(
       h(
         "button",
@@ -261,7 +265,7 @@ function recent(ctx: Ctx): HTMLElement {
           "div",
           { class: "list-main" },
           h("div", { class: "list-title" }, relativeDayLabel(run.date, ctx.derived.today)),
-          h("div", { class: "list-sub" }, place ? `${place.city}, ${place.country}` : "No place"),
+          h("div", { class: "list-sub" }, place ? `${place.city}, ${place.country}${site ? ` · ${site.name}` : ""}` : "No place"),
           run.note ? h("div", { class: "list-note" }, run.note) : null,
         ),
         h(

@@ -22,6 +22,7 @@ function runSheet(ctx: Ctx): HTMLElement {
   const draft = ctx.ui.draft!;
   const today = ctx.derived.today;
   const place = ctx.store.placeMap().get(draft.placeId);
+  const site = draft.siteId ? ctx.store.siteMap().get(draft.siteId) : undefined;
   const editing = draft.runId !== null;
   const canGoNext = draft.date < today;
   const scheduled = weekday(draft.date) <= 5;
@@ -176,6 +177,18 @@ function runSheet(ctx: Ctx): HTMLElement {
     icon("right", 18, 2),
   );
 
+  const siteRow = h(
+    "button",
+    { type: "button", class: `row-place${site ? "" : " missing"}`, onclick: () => ctx.actions.openSitePicker() },
+    icon("passport", 17, 2),
+    h(
+      "span",
+      { class: "row-place-text" },
+      !place ? "Pick a city first" : site ? `Site · ${site.name}` : ctx.store.sitesForPlace(draft.placeId).length > 0 ? "No site · city-level stamp" : "Add a jogging site (optional)",
+    ),
+    icon("right", 18, 2),
+  );
+
   const rainRow = scheduled && !editing && draft.date <= today
     ? h(
         "button",
@@ -192,7 +205,7 @@ function runSheet(ctx: Ctx): HTMLElement {
     { class: "sheet-body" },
     stepper,
     chips,
-    h("div", { class: "sheet-rows" }, kmRow, kmField, placeRow, noteRow, rainRow),
+    h("div", { class: "sheet-rows" }, kmRow, kmField, placeRow, siteRow, noteRow, rainRow),
   );
 
   const save = h(
@@ -290,6 +303,86 @@ function placeSheet(ctx: Ctx): HTMLElement {
       h("div", { class: "field-row" }, countryInput, cityInput),
       ctx.ui.placeNew.error ? h("div", { class: "field-error" }, ctx.ui.placeNew.error) : null,
       h("button", { type: "button", class: "primary ghost-tone", onclick: () => ctx.actions.placeNewSubmit() }, "Add place"),
+    ),
+  );
+}
+
+function siteSheet(ctx: Ctx): HTMLElement {
+  const draft = ctx.ui.draft!;
+  const place = ctx.store.placeMap().get(draft.placeId);
+  const usage = new Map<string, number>();
+  for (const run of ctx.derived.runs) {
+    if (run.siteId) usage.set(run.siteId, (usage.get(run.siteId) ?? 0) + 1);
+  }
+  const sites = ctx.store.sitesForPlace(draft.placeId).slice().sort((a, b) => (usage.get(b.id) ?? 0) - (usage.get(a.id) ?? 0));
+  const list = h("div", { class: "place-list" });
+  list.appendChild(
+    h(
+      "button",
+      {
+        type: "button",
+        class: `place-option${draft.siteId === "" ? " selected" : ""}`,
+        onclick: () => ctx.actions.draftSelectSite(""),
+      },
+      h("div", {}, h("div", { class: "place-city" }, "No site"), h("div", { class: "place-country" }, "City-level stamp only")),
+      h("div", { class: "place-side" }, draft.siteId === "" ? icon("check", 18, 2.4) : null),
+    ),
+  );
+  for (const site of sites) {
+    const count = usage.get(site.id) ?? 0;
+    const selected = draft.siteId === site.id;
+    list.appendChild(
+      h(
+        "button",
+        {
+          type: "button",
+          class: `place-option${selected ? " selected" : ""}`,
+          onclick: () => ctx.actions.draftSelectSite(site.id),
+        },
+        h("div", {}, h("div", { class: "place-city" }, site.name), h("div", { class: "place-country" }, place ? place.city : "")),
+        h(
+          "div",
+          { class: "place-side" },
+          h("span", { class: "place-count" }, `${count} ${count === 1 ? "run" : "runs"}`),
+          selected ? icon("check", 18, 2.4) : null,
+        ),
+      ),
+    );
+  }
+  if (sites.length === 0) list.appendChild(h("div", { class: "empty-sub" }, "No sites yet for this city. Add the park or loop you run."));
+
+  const nameInput = h("input", {
+    type: "text",
+    class: "field",
+    placeholder: "e.g. Rizal Park",
+    value: ctx.ui.siteNew.name,
+    maxlength: "60",
+    autocomplete: "off",
+    "aria-label": "Site name",
+    oninput: (e: Event) => {
+      ctx.ui.siteNew.name = (e.target as HTMLInputElement).value;
+    },
+  }) as HTMLInputElement;
+
+  return h(
+    "div",
+    { class: "sheet sheet-top", role: "dialog", "aria-modal": "true", "aria-label": "Jogging sites" },
+    h("div", { class: "grab" }),
+    h(
+      "div",
+      { class: "sheet-head" },
+      h("button", { type: "button", class: "icon-btn", "aria-label": "Close sites", onclick: () => ctx.actions.closeSitePicker() }, icon("close", 20, 2)),
+      h("div", { class: "sheet-title" }, h("div", { class: "sheet-title-main" }, place ? `Where in ${place.city}?` : "Jogging site")),
+      h("span", { class: "sheet-spacer" }),
+    ),
+    list,
+    h(
+      "div",
+      { class: "place-new" },
+      h("div", { class: "eyebrow" }, "New site"),
+      h("div", { class: "field-row single" }, nameInput),
+      ctx.ui.siteNew.error ? h("div", { class: "field-error" }, ctx.ui.siteNew.error) : null,
+      h("button", { type: "button", class: "primary ghost-tone", onclick: () => ctx.actions.siteNewSubmit() }, "Add site"),
     ),
   );
 }
@@ -484,7 +577,8 @@ export function renderSheets(ctx: Ctx): HTMLElement | null {
   if (ctx.ui.settingsOpen) sheets.push(settingsSheet(ctx));
   else if (ctx.ui.draft) {
     sheets.push(runSheet(ctx));
-    if (ctx.ui.placeOpen) sheets.push(placeSheet(ctx));
+    if (ctx.ui.siteOpen) sheets.push(siteSheet(ctx));
+    else if (ctx.ui.placeOpen) sheets.push(placeSheet(ctx));
   } else if (ctx.ui.badge) {
     const badge = renderBadgeSheet(ctx);
     if (badge) sheets.push(badge);

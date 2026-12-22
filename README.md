@@ -40,13 +40,15 @@ Banked makes that number the first-class record:
   dates, and the full tier ladder.
 - **Materials by tier.** Every rung has its own metal: bronze, steel, silver, gold, champagne
   and a coral enamel crown for a completed family.
-- **Trophy cabinet.** Badges sit on family shelves (47 career tiers across 11 families, plus a
+- **Trophy cabinet.** Badges sit on family shelves (51 career tiers across 12 families, plus a
   yearly season medallion); locked rungs stay visible as dim silhouettes so the next one is
   always in sight.
+- **Jogging sites.** Name the park, loop or route inside a city once and it is remembered
+  for that city; the run sheet defaults to it, the today card shows it, and older city-level
+  runs keep their city stamps.
 - **City-stamp passport.** Every place you have run in becomes a rotatable ink stamp on a
-  paper page grouped by country; repeated years of running in one city fill its page. Stamps
-  are keyed so a future per-city jogging site becomes the same city stamp with the site
-  underneath.
+  paper page grouped by country; naming a jogging site gives it its own stamp on the same
+  page. Repeated years fill the page.
 - **Yearbook card.** Every year with runs gets a card (minutes, km, cities, countries, best
   month); export it as a 1080×1350 PNG poster.
 - **Native gestures.** Swipe between Bank, Log and Badges; swipe the month grid on Log to change
@@ -62,10 +64,10 @@ Banked makes that number the first-class record:
   with the same rules as the server and merged last-write-wins.
 - **Places, country by country.** Saved as country + city, resumed automatically, and collected
   as a long-running list.
-- **Badges that last years.** Eleven career families that level up across years (runs, time
+- **Badges that last years.** Twelve career families that level up across years (runs, time
   banked, measured km, perfect weeks, countries, streaks, comebacks, rain checks, weekend
-  runs, longest runs, big days) plus one season medallion per calendar year in which you bank
-  150 runs.
+  runs, longest runs, big days, jogging sites) plus one season medallion per calendar year in
+  which you bank 150 runs.
 - **Works with bad signal.** Everything is saved on the phone first and synced when the
   network returns. The access key never expires.
 - **Installs like an app.** Add to Home Screen on iOS Safari; runs offline from a versioned
@@ -76,7 +78,7 @@ Banked makes that number the first-class record:
 
 | Layer | Choice | Why |
 | --- | --- | --- |
-| Client | Vanilla TypeScript + CSS, bundled by esbuild | Zero runtime dependencies, about 86 kB of JS and 54 kB of CSS (the build prints exact sizes) |
+| Client | Vanilla TypeScript + CSS, bundled by esbuild | Zero runtime dependencies, about 93 kB of JS and 54 kB of CSS (the build prints exact sizes) |
 | Host | Cloudflare Worker with static assets | One origin serves the shell and the API |
 | Storage | Turso / libSQL via `@libsql/client/web` | Portable SQLite tables, one small database |
 | Sync | Push dirty rows, pull since a cursor, last-write-wins | Boring, idempotent, retry-safe |
@@ -159,17 +161,18 @@ All data routes require `Authorization: Bearer <access key>`. JSON in, JSON out,
 
 ```json
 {
-  "since": { "runs": 0, "places": 0, "rain": 0, "settings": 0 },
+  "since": { "runs": 0, "places": 0, "sites": 0, "rain": 0, "settings": 0 },
   "changes": {
     "runs": [],
     "places": [],
+    "sites": [],
     "rain": [],
     "settings": []
   }
 }
 ```
 
-Response: `{ "serverTime": <ms>, "since": { ... }, "changes": { "runs": [...], "places": [...], "rain": [...], "settings": [...] } }`.
+Response: `{ "serverTime": <ms>, "since": { ... }, "changes": { "runs": [...], "places": [...], "sites": [...], "rain": [...], "settings": [...] } }`. Older clients that omit `sites` and `siteId` keep working; both default to empty.
 
 - Every row carries `updatedAt` (client clock, milliseconds) and a soft-delete flag
   (`deleted: 0 | 1`). Conflicts resolve last-write-wins per row; a newer local row is never
@@ -184,7 +187,7 @@ Response: `{ "serverTime": <ms>, "since": { ... }, "changes": { "runs": [...], "
 
 ```bash
 npm run typecheck          # tsc --noEmit, strict, no unused locals
-npm test                   # unit suite: dates, streaks, badges/materials/passport/yearbook, sync merge, validation, retries
+npm test                   # unit suite: dates, streaks, badges/materials/passport/yearbook, sites, sync merge, validation, retries
 npm run test:integration   # spawns turso dev and drives the real Worker fetch handler
 ```
 
@@ -196,7 +199,7 @@ a real libSQL server rather than a fake.
 
 ```
 src/shared/     pure logic shared by client, Worker and tests
-                dates, stats (streak, totals), badges, passport, yearbook, places, sync merge, validation
+                dates, stats (streak, totals), badges, passport, yearbook, places, sites, sync merge, validation
 src/client/     the PWA: store, sync engine, api client, views (cabinet, passport, yearbook), poster canvas, styles
 src/worker/     Worker fetch handler and the libSQL queries
 migrations/     versioned SQL, applied by scripts/migrate.ts
@@ -231,9 +234,9 @@ docs/           screenshot, design decisions
 Deliberate for a single-owner app: last-write-wins on client clocks (one phone is assumed),
 rain checks cannot be placed in the future, no weekend scheduling, no pagination on pull, no
 push notifications, no social features, no GPS or time-of-day analytics. Notes are plain text
-capped at 60 characters. The passport anticipates a per-city jogging site field when one
-exists; there is no site field yet. See [docs/DECISIONS.md](docs/DECISIONS.md) for the full
-list and the reasoning.
+capped at 60 characters. Jogging sites are add/select only for now (no rename or delete UI),
+and older city-level runs stay that way until edited. See
+[docs/DECISIONS.md](docs/DECISIONS.md) for the full list and the reasoning.
 
 ## License
 

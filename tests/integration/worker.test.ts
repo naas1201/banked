@@ -2,7 +2,7 @@ import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient, type Client } from "@libsql/client/web";
@@ -52,6 +52,7 @@ const run1 = {
   minutes: 35,
   km: null,
   placeId: "p_1234abcd",
+  siteId: "",
   note: "",
   deleted: 0,
   createdAt: 1000,
@@ -83,11 +84,22 @@ before(async () => {
     stopServer();
     throw err;
   }
-  const sql = readFileSync(new URL("../../migrations/0001_init.sql", import.meta.url), "utf8");
-  const statements = splitStatements(sql);
+  const migrationsDir = new URL("../../migrations/", import.meta.url);
+  const files = readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort();
   for (let pass = 0; pass < 2; pass++) {
     db = createClient({ url: dbUrl });
-    for (const stmt of statements) await db.execute(stmt);
+    for (const file of files) {
+      const statements = splitStatements(readFileSync(new URL(file, migrationsDir), "utf8"));
+      for (const stmt of statements) {
+        // additive migrations: 0002 alter table is applied once by skipping duplicate-column on rerun
+        try {
+          await db.execute(stmt);
+        } catch (err) {
+          if (pass === 1 && /duplicate column/i.test(String(err))) continue;
+          throw err;
+        }
+      }
+    }
   }
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(UNLOCK));
   hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -170,9 +182,32 @@ test("the right key syncs and round-trips a run, a place and a setting", async (
   assert.equal(pulled.changes.runs[0].id, run1.id);
 });
 
+test("sites sync round trip with a run siteId and old requests without sites still work", async () => {
+  const headers = { authorization: `Bearer ${UNLOCK}`, "content-type": "application/json" };
+  const site = { id: "s_1234abcd", placeId: "p_1234abcd", name: "Rizal Park", deleted: 0, createdAt: 3000, updatedAt: 3000 };
+  const runWithSite = { ...run1, id: "33333333-3333-4333-8333-333333333333", date: "2026-11-12", siteId: "s_1234abcd", createdAt: 3100, updatedAt: 3100 };
+  const res = await call("/api/sync", { method: "POST", headers, body: JSON.stringify({ since: {}, changes: { runs: [runWithSite], places: [], sites: [site], rain: [], settings: [] } }) });
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { changes: { runs: { id: string; siteId: string }[]; sites: { id: string; name: string }[] }; since: { sites: number } };
+  assert.equal(body.changes.sites.length, 1);
+  assert.equal(body.changes.sites[0].name, "Rizal Park");
+  assert.equal(body.changes.runs.find((r) => r.id === runWithSite.id)?.siteId, "s_1234abcd");
+  assert.equal(body.since.sites, 3000);
+  const dbRun = await db.execute("select site_id from runs where id = ?", [runWithSite.id]);
+  assert.equal(String(dbRun.rows[0].site_id), "s_1234abcd");
+
+  // an old client request with no sites key and no siteId still accepted
+  const oldRun = { ...run1, id: "44444444-4444-4444-8444-444444444444", date: "2026-11-13", createdAt: 3200, updatedAt: 3200 };
+  delete (oldRun as Record<string, unknown>).siteId;
+  const oldRes = await call("/api/sync", { method: "POST", headers, body: JSON.stringify({ since: { runs: 0, places: 0, rain: 0, settings: 0 }, changes: { runs: [oldRun], places: [], rain: [], settings: [] } }) });
+  assert.equal(oldRes.status, 200);
+  const oldBody = (await oldRes.json()) as { changes: { runs: { id: string; siteId: string }[] } };
+  assert.equal(oldBody.changes.runs.find((r) => r.id === oldRun.id)?.siteId, "");
+});
+
 test("cursor pull returns only rows newer than the cursor", async () => {
   const headers = { authorization: `Bearer ${UNLOCK}`, "content-type": "application/json" };
-  const res = await call("/api/sync", { method: "POST", headers, body: syncBody({ runs: 2000, places: 2000, rain: 0, settings: 2000 }) });
+  const res = await call("/api/sync", { method: "POST", headers, body: syncBody({ runs: 5000, places: 5000, sites: 5000, rain: 5000, settings: 5000 }) });
   const body = (await res.json()) as { changes: { runs: unknown[] } };
   assert.equal(body.changes.runs.length, 0);
 });
@@ -210,6 +245,7 @@ test("a soft delete propagates to another device", async () => {
 
 test("malformed requests are refused before touching the database", async () => {
   const headers = { authorization: `Bearer ${UNLOCK}`, "content-type": "application/json" };
+  const before = await db.execute("select count(*) as n from runs");
   const bad = [
     ["not json", "{"],
     ["bad minutes", syncBody({}, { runs: [{ ...run1, minutes: 0 }] })],
@@ -226,7 +262,7 @@ test("malformed requests are refused before touching the database", async () => 
     assert.ok(out.error === "invalid_json" || out.error === "invalid_body", label);
   }
   const rows = await db.execute("select count(*) as n from runs");
-  assert.equal(Number(rows.rows[0].n), 1);
+  assert.equal(Number(rows.rows[0].n), Number(before.rows[0].n));
 });
 
 test("routes: 405 on wrong verb, 404 on unknown, db unconfigured is 503", async () => {

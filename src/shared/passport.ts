@@ -1,11 +1,8 @@
-import type { Place, Run } from "./types.ts";
+import type { Place, Run, Site } from "./types.ts";
 
 /**
- * A stamp is one city visited, or later one jogging site inside a city.
- *
- * Seam for jogging sites per city: runs are city-level today (no siteId) and the stamp key is
- * the placeId. When sites land, each site becomes its own stamp on the same country page
- * (key `placeId:siteId`, siteId and siteName set) without changing the grouping below.
+ * A stamp is one jogging site inside a city once named, or the city itself for runs without
+ * a live site. Site stamps key `placeId:siteId`, city-level stamps keep `placeId`.
  */
 export type PassportStamp = {
   key: string;
@@ -38,20 +35,25 @@ export function stampKeyOf(ref: StampRef): string {
   return ref.siteId ? `${ref.placeId}:${ref.siteId}` : ref.placeId;
 }
 
-export function buildPassport(runs: Run[], places: Place[]): PassportPage[] {
+export function buildPassport(runs: Run[], places: Place[], sites: Site[] = []): PassportPage[] {
   const byId = new Map<string, Place>();
   for (const p of places) if (!p.deleted) byId.set(p.id, p);
+  const siteById = new Map<string, Site>();
+  for (const s of sites) if (!s.deleted) siteById.set(s.id, s);
   const stamps = new Map<string, PassportStamp>();
   for (const r of runs) {
     if (r.deleted) continue;
     const place = byId.get(r.placeId);
     if (!place) continue;
-    const key = stampKeyOf({ placeId: r.placeId });
+    const site = r.siteId ? siteById.get(r.siteId) : undefined;
+    const validSite = site && site.placeId === r.placeId ? site : undefined;
+    const key = stampKeyOf({ placeId: r.placeId, siteId: validSite?.id });
     let stamp = stamps.get(key);
     if (!stamp) {
       stamp = {
         key,
         placeId: place.id,
+        ...(validSite ? { siteId: validSite.id, siteName: validSite.name } : {}),
         city: place.city,
         country: place.country,
         runs: 0,
@@ -92,7 +94,9 @@ export function buildPassport(runs: Run[], places: Place[]): PassportPage[] {
   }
   const out = [...pages.values()];
   for (const page of out) {
-    page.stamps.sort((a, b) => (a.firstDate < b.firstDate ? -1 : a.firstDate > b.firstDate ? 1 : a.city < b.city ? -1 : 1));
+    page.stamps.sort((a, b) =>
+      a.firstDate < b.firstDate ? -1 : a.firstDate > b.firstDate ? 1 : a.city < b.city ? -1 : a.city > b.city ? 1 : (a.siteName ?? "") < (b.siteName ?? "") ? -1 : 1,
+    );
     page.cities = new Set(page.stamps.map((s) => s.placeId)).size;
   }
   out.sort((a, b) => (a.firstDate < b.firstDate ? -1 : a.firstDate > b.firstDate ? 1 : a.country < b.country ? -1 : 1));

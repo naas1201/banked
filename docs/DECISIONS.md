@@ -37,8 +37,9 @@ to see what was weighed before changing the code.
 ## Stack
 - **Vanilla TypeScript + CSS, esbuild, no framework.** The whole UI is a handful of view modules of
   DOM helpers and one render function; a framework would add bytes and churn for nothing. The
-  bundle is about 86 kB of JS and 54 kB of CSS at round 3 (round 1 was 55 / 30, round 2 was
-  71 / 40) with zero runtime dependencies; the build prints the exact sizes on every run.
+  bundle is about 93 kB of JS and 54 kB of CSS at round 4 (round 1 was 55 / 30, round 2 was
+  71 / 40, round 3 was 86 / 54) with zero runtime dependencies; the build prints the exact sizes
+  on every run.
 - **Cloudflare Worker + static assets** (`run_worker_first: ["/api/*"]`) serving the shell and the
   API from one origin. No Pages, no D1, no KV, no R2.
 - **Turso via `@libsql/client/web`**, the maintained libSQL client, talking to `/v2/pipeline`.
@@ -239,3 +240,37 @@ the 11 career families (47 tiers) plus the season medallion; the client only ren
   Tapping a rung opens the existing badge sheet.
 - **Bundle.** Round 3 build: app.js about 86.9 kB minified, styles.css about 54.4 kB
   (round 2 was 71.1 / 40.3); zero runtime dependencies.
+
+## Jogging sites per city (round 4)
+
+Sites are a new synced table (`sites`) plus `runs.site_id` (`''` = city-level run), added by
+the additive migration `0002_sites.sql`. Old rows, old stamps and old clients keep working:
+missing `siteId` and missing `sites` default to empty everywhere.
+
+- **Ids and validation.** `siteIdFor(placeId, name)` is `s_` + FNV-1a of the lowercased,
+  whitespace-normalised `placeId|name`; names normalise like places (trim, collapse spaces,
+  capitalise words, 1..60 chars, controls rejected). `cleanSite` enforces the same on the
+  server; `cleanRun` accepts `siteId` or `""` and rejects malformed ids. `siteIdFor`
+  normalises internally so callers cannot create a second id for the same name.
+- **Sync and storage.** `sites` is a first-class table in types, validation, dirty state,
+  cursors, the Worker batch/pull, import/export and local storage. `LIMITS.push.sites = 1000`
+  and total rows includes sites. Old request bodies without `sites` are valid; cursors default
+  `sites: 0`. Local state loads older snapshots with `sites: []` and runs missing `siteId`
+  coerced to `""`.
+- **Run sheet and picker.** The run sheet adds a Site row after the place row; the picker
+  lists that city's sites with run counts, a "No site" choice and an add-site form. The last
+  site saved for a place (`last_site_id`) is the default for the next run and for quick bank;
+  the Store refuses a site id from a different place. The today card and recent list show the
+  site after the city. No rename/delete UI this round.
+- **Passport.** A run whose `siteId` names a live site belonging to its place gets its own
+  stamp (`key placeId:siteId`, `siteName` set); missing, deleted or mismatched sites fall
+  back to the city stamp (`key placeId`). `cities` still counts distinct placeIds, so two
+  sites in one city are one city on the page header.
+- **Badges.** New `sites` family (1/3/5/10 distinct live sites used by live runs, glyph
+  passport) makes 12 families / 51 career tiers plus the season medallion. `buildHistory`
+  counts distinct sites in day order; deleted sites and deleted runs are ignored;
+  `computeBadges` takes an optional `sites` array so old callers still work.
+- **Yearbook.** Unchanged: cities still count unique placeIds; no new yearbook field.
+- **Bundle.** Round 4 build: app.js about 93.7 kB minified, styles.css about 54.5 kB
+  (round 3 was 86.9 / 54.4); zero runtime dependencies.
+

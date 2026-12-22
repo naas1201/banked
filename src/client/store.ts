@@ -1,6 +1,7 @@
 import { emptyDirty, emptyState, zeroCursors } from "../shared/types.ts";
-import type { LocalState, Place, RainCheck, Run } from "../shared/types.ts";
+import type { LocalState, Place, RainCheck, Run, Site } from "../shared/types.ts";
 import { placeId as placeIdFor, normalizePlaceName } from "../shared/places.ts";
+import { normalizeSiteName, siteIdFor } from "../shared/sites.ts";
 import { accountStart, buildDayIndex, computeStreak, liveRain, liveRuns, personalBests, placeUsage, totals, weekSummary, perfectWeeks } from "../shared/stats.ts";
 import { computeBadges } from "../shared/badges.ts";
 import { parseQuickChips } from "../shared/prefs.ts";
@@ -34,8 +35,9 @@ export class Store {
       this.state = {
         ...emptyState(),
         ...parsed,
-        runs: Array.isArray(parsed.runs) ? parsed.runs : [],
+        runs: Array.isArray(parsed.runs) ? parsed.runs.map((r) => ({ ...r, siteId: typeof r.siteId === "string" ? r.siteId : "" })) : [],
         places: Array.isArray(parsed.places) ? parsed.places : [],
+        sites: Array.isArray(parsed.sites) ? parsed.sites : [],
         rain: Array.isArray(parsed.rain) ? parsed.rain : [],
         settings: parsed.settings ?? {},
         settingStamps: parsed.settingStamps ?? {},
@@ -65,7 +67,7 @@ export class Store {
     for (const fn of this.subs) fn();
   }
 
-  private dirty(table: "runs" | "places" | "rain" | "settings", id: string): void {
+  private dirty(table: "runs" | "places" | "sites" | "rain" | "settings", id: string): void {
     const list = this.state.dirty[table];
     if (!list.includes(id)) list.push(id);
   }
@@ -88,6 +90,53 @@ export class Store {
     return map;
   }
 
+  sites(): Site[] {
+    return this.state.sites.filter((s) => !s.deleted);
+  }
+
+  siteMap(): Map<string, Site> {
+    const map = new Map<string, Site>();
+    for (const s of this.sites()) map.set(s.id, s);
+    return map;
+  }
+
+  sitesForPlace(placeId: string): Site[] {
+    return this.sites().filter((s) => s.placeId === placeId);
+  }
+
+  /** Default site for a place: the last one used there, else the first live site, else "". */
+  defaultSiteFor(placeId: string): string {
+    if (!placeId) return "";
+    const sites = this.sitesForPlace(placeId);
+    const last = this.setting("last_site_id", "");
+    if (sites.some((s) => s.id === last)) return last;
+    return sites[0]?.id ?? "";
+  }
+
+  addSite(placeId: string, nameRaw: string): { site?: Site; error?: string } {
+    if (!this.placeMap().has(placeId)) return { error: "Pick a city first." };
+    const name = normalizeSiteName(nameRaw);
+    if (!name) return { error: "Give the site a name, up to 60 characters." };
+    const id = siteIdFor(placeId, name);
+    const existing = this.state.sites.find((s) => s.id === id);
+    const now = Date.now();
+    if (existing && !existing.deleted) return { site: existing };
+    if (existing) {
+      existing.deleted = 0;
+      existing.name = name;
+      existing.placeId = placeId;
+      existing.updatedAt = nextStamp(existing.updatedAt);
+      this.dirty("sites", id);
+      this.emit();
+      return { site: existing };
+    }
+    const site: Site = { id, placeId, name, deleted: 0, createdAt: now, updatedAt: now };
+    this.state.sites.push(site);
+    this.dirty("sites", id);
+    this.emit();
+    return { site };
+  }
+
   setting(key: string, fallback: string): string {
     const v = this.state.settings[key];
     return v === undefined ? fallback : v;
@@ -99,7 +148,12 @@ export class Store {
     return /^\d+$/.test(raw) && Number.isFinite(n) && n >= 60 && n <= 600 ? n : 150;
   }
 
-  addRun(input: { date: string; minutes: number; km: number | null; placeId: string; note?: string }): Run {
+  private validSiteId(placeId: string, siteId: string | undefined): string {
+    if (!siteId) return "";
+    return this.state.sites.some((s) => s.id === siteId && !s.deleted && s.placeId === placeId) ? siteId : "";
+  }
+
+  addRun(input: { date: string; minutes: number; km: number | null; placeId: string; siteId?: string; note?: string }): Run {
     const now = Date.now();
     const run: Run = {
       id: crypto.randomUUID(),
@@ -107,6 +161,7 @@ export class Store {
       minutes: Math.round(input.minutes),
       km: input.km,
       placeId: input.placeId,
+      siteId: this.validSiteId(input.placeId, input.siteId),
       note: input.note ?? "",
       deleted: 0,
       createdAt: now,
@@ -119,13 +174,14 @@ export class Store {
     return run;
   }
 
-  updateRun(id: string, patch: { date: string; minutes: number; km: number | null; placeId: string; note?: string }): void {
+  updateRun(id: string, patch: { date: string; minutes: number; km: number | null; placeId: string; siteId?: string; note?: string }): void {
     const run = this.state.runs.find((r) => r.id === id && !r.deleted);
     if (!run) return;
     run.date = patch.date;
     run.minutes = Math.round(patch.minutes);
     run.km = patch.km;
     run.placeId = patch.placeId;
+    if (patch.siteId !== undefined) run.siteId = this.validSiteId(patch.placeId, patch.siteId);
     if (patch.note !== undefined) run.note = patch.note;
     run.updatedAt = nextStamp(run.updatedAt);
     this.dirty("runs", run.id);
@@ -219,13 +275,14 @@ export class Store {
   private rememberDefaults(run: Run): void {
     this.setSetting("last_place_id", run.placeId);
     this.setSetting("last_minutes", String(run.minutes));
+    this.setSetting("last_site_id", run.siteId);
   }
 
   /**
    * The minutes and place a quick bank would use right now, or null when no place exists yet.
    * Falls back to the most recent run when the stored defaults are missing (fresh device).
    */
-  quickBankPreview(): { minutes: number; placeId: string } | null {
+  quickBankPreview(): { minutes: number; placeId: string; siteId: string } | null {
     const placeMap = this.placeMap();
     const runs = this.runs()
       .slice()
@@ -246,14 +303,14 @@ export class Store {
         : lastRun
           ? lastRun.minutes
           : 35;
-    return { minutes, placeId };
+    return { minutes, placeId, siteId: this.defaultSiteFor(placeId) };
   }
 
-  /** One-tap bank for a day: last minutes, last place, no distance. */
+  /** One-tap bank for a day: last minutes, last place and its default site, no distance. */
   quickBank(date: string): Run | null {
     const preview = this.quickBankPreview();
     if (!preview) return null;
-    return this.addRun({ date, minutes: preview.minutes, km: null, placeId: preview.placeId, note: "" });
+    return this.addRun({ date, minutes: preview.minutes, km: null, placeId: preview.placeId, siteId: preview.siteId, note: "" });
   }
 
   quickChips(): number[] {
@@ -265,10 +322,10 @@ export class Store {
    * Accepted rows are marked dirty so the next sync pushes them. Settings only fill keys that
    * are missing locally.
    */
-  importData(payload: Pick<ImportPayload, "runs" | "places" | "rain" | "settings">): { runs: number; places: number; rain: number; settings: number } {
-    const counts = { runs: 0, places: 0, rain: 0, settings: 0 };
+  importData(payload: Pick<ImportPayload, "runs" | "places" | "sites" | "rain" | "settings">): { runs: number; places: number; sites: number; rain: number; settings: number } {
+    const counts = { runs: 0, places: 0, sites: 0, rain: 0, settings: 0 };
     const merge = <T extends { updatedAt: number }>(
-      table: "runs" | "places" | "rain",
+      table: "runs" | "places" | "sites" | "rain",
       target: T[],
       incoming: T[],
       keyOf: (row: T) => string,
@@ -293,6 +350,7 @@ export class Store {
     };
     merge("runs", this.state.runs, payload.runs, (r) => r.id);
     merge("places", this.state.places, payload.places, (p) => p.id);
+    merge("sites", this.state.sites, payload.sites, (s) => s.id);
     merge("rain", this.state.rain, payload.rain, (r) => r.date);
     for (const setting of payload.settings) {
       if (setting.key in this.state.settings) continue;
@@ -319,6 +377,7 @@ export class Store {
         exportedAt: new Date().toISOString(),
         runs: this.state.runs,
         places: this.state.places,
+        sites: this.state.sites,
         rain: this.state.rain,
         settings: this.state.settings,
       },
@@ -501,6 +560,7 @@ export function derive(store: Store, today: string) {
   const runs = store.runs();
   const rain = store.rain();
   const places = store.places();
+  const sites = store.sites();
   const index = buildDayIndex(runs, rain);
   const start = accountStart(runs, rain);
   const streak = computeStreak(index, today, start);
@@ -508,8 +568,8 @@ export function derive(store: Store, today: string) {
   const total = totals(runs);
   const perfectWeekStarts = perfectWeeks(index, today, start);
   const pb = personalBests(runs);
-  const badges = computeBadges(runs, places, rain, today);
-  return { runs, rain, places, index, start, streak, week, total, pb, perfectWeekStarts, badges, today };
+  const badges = computeBadges(runs, places, rain, today, sites);
+  return { runs, rain, places, sites, index, start, streak, week, total, pb, perfectWeekStarts, badges, today };
 }
 
 export function todayKey(): string {

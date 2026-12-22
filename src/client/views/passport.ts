@@ -30,12 +30,13 @@ function stampDate(date: string): string {
 }
 
 function stampEl(stamp: PassportStamp): HTMLElement {
+  const where = stamp.siteName ? `${stamp.siteName}, ${stamp.city}, ${stamp.country}` : `${stamp.city}, ${stamp.country}`;
   const el = h(
     "div",
     {
       class: `passport-stamp ${stampInk(stamp.key)}`,
-      title: `${stamp.city}, ${stamp.country}: ${stamp.runs} runs`,
-      "aria-label": `${stamp.city}, ${stamp.country}: ${stamp.runs} runs since ${stamp.firstDate}`,
+      title: `${where}: ${stamp.runs} runs`,
+      "aria-label": `${where}: ${stamp.runs} runs since ${stamp.firstDate}`,
     },
     h("span", { class: "stamp-country" }, stamp.country.slice(0, 14).toUpperCase()),
     h("span", { class: "stamp-city" }, stamp.city),
@@ -48,7 +49,7 @@ function stampEl(stamp: PassportStamp): HTMLElement {
 }
 
 export function renderPassportSheet(ctx: Ctx): HTMLElement {
-  const pages = buildPassport(ctx.derived.runs, ctx.derived.places);
+  const pages = buildPassport(ctx.derived.runs, ctx.derived.places, ctx.derived.sites);
   const countries = pages.length;
   const cities = pages.reduce((n, p) => n + p.cities, 0);
   const runs = pages.reduce((n, p) => n + p.runs, 0);
@@ -105,6 +106,6 @@ export function renderPassportSheet(ctx: Ctx): HTMLElement {
       `${countries} ${countries === 1 ? "country" : "countries"} · ${cities} ${cities === 1 ? "city" : "cities"} · ${runs} run${runs === 1 ? "" : "s"}`,
     ),
     ...body,
-    h("div", { class: "passport-hint" }, "One stamp per city. Swipe the pages."),
+    h("div", { class: "passport-hint" }, "One stamp per city, or per jogging site once you name one. Swipe the pages."),
   );
 }

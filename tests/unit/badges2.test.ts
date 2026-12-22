@@ -68,9 +68,9 @@ test("longest run and big day use single-run records", () => {
   assert.equal(tierDate(set, "bigday", 42.2), null);
 });
 
-test("all families total 47 tiers and a complete family is crowned", () => {
-  assert.equal(FAMILIES.length, 11);
-  assert.equal(FAMILIES.reduce((n, f) => n + f.tiers.length, 0), 47);
+test("all families total 51 tiers and a complete family is crowned", () => {
+  assert.equal(FAMILIES.length, 12);
+  assert.equal(FAMILIES.reduce((n, f) => n + f.tiers.length, 0), 51);
   const places = Array.from({ length: 10 }, (_, i) => P(`p_c${i}`, `Country ${i}`, `City ${i}`));
   const runs = places.map((p, i) => T(addDays("2026-10-01", i), 30, null, p.id));
   const set = computeBadges(runs, places, [], "2026-11-01");

@@ -9,6 +9,7 @@ const run = (over: Record<string, unknown> = {}) => ({
   minutes: 35,
   km: null,
   placeId: "p_1234abcd",
+  siteId: "",
   note: "",
   deleted: 0,
   createdAt: 1700000000000,
@@ -102,7 +103,7 @@ test("change sets reject wrong shapes and oversized batches", () => {
   const ok = cleanChangeSet({ runs: [run()], places: [], rain: [], settings: [] }, TODAY);
   assert.equal(ok?.runs.length, 1);
   const request = cleanSyncRequest({ since: { runs: 5, places: 0, rain: 0, settings: 0 }, changes: { runs: [] } }, TODAY);
-  assert.deepEqual(request?.since, { runs: 5, places: 0, rain: 0, settings: 0 });
+  assert.deepEqual(request?.since, { runs: 5, places: 0, sites: 0, rain: 0, settings: 0 });
   assert.equal(cleanSyncRequest({ since: { runs: -1 } }, TODAY), null);
   assert.equal(cleanSyncRequest({ since: { runs: "5" } }, TODAY), null);
   assert.equal(cleanSyncRequest({ since: 0, changes: [] }, TODAY), null);

@@ -18,6 +18,7 @@ function runFixture(over: Record<string, unknown> = {}) {
     minutes: 35,
     km: null,
     placeId: "p_1234abcd",
+    siteId: "",
     note: "",
     deleted: 0,
     createdAt: 1_700_000_000_000,
@@ -58,7 +59,7 @@ test("quick bank uses last minutes and last place", () => {
   const place = store.addPlace("France", "Paris").place!;
   store.setSetting("last_place_id", place.id);
   store.setSetting("last_minutes", "40");
-  assert.deepEqual(store.quickBankPreview(), { minutes: 40, placeId: place.id });
+  assert.deepEqual(store.quickBankPreview(), { minutes: 40, placeId: place.id, siteId: "" });
   const run = store.quickBank(TODAY);
   assert.ok(run);
   assert.equal(run.date, TODAY);
@@ -81,7 +82,7 @@ test("quick bank falls back to the last run on a fresh device", () => {
   store.state.settings = {};
   store.state.settingStamps = {};
   store.state.runs.push({ ...run, id: "older", date: "2026-12-15", minutes: 45 });
-  assert.deepEqual(store.quickBankPreview(), { minutes: 30, placeId: place.id });
+  assert.deepEqual(store.quickBankPreview(), { minutes: 30, placeId: place.id, siteId: "" });
 });
 
 test("quick bank returns null without a place", () => {
@@ -180,6 +181,7 @@ test("store import merges last-write-wins and marks accepted rows dirty", () => 
       { ...T("2026-12-21", 40, null, "p_1"), id: "r2", updatedAt: 3000, createdAt: 2500 },
     ],
     places: [place],
+    sites: [],
     rain: [],
     settings: [
       { key: "goal_minutes", value: "999", updatedAt: 1 }, // existing key: not imported
@@ -208,8 +210,9 @@ test("store import merges last-write-wins and marks accepted rows dirty", () => 
       { ...T("2026-12-21", 40, null, "p_1"), id: "r2", updatedAt: 3000, createdAt: 2500 },
     ],
     places: [place],
+    sites: [],
     rain: [],
     settings: [{ key: "last_minutes", value: "40", updatedAt: 1 }],
   });
-  assert.deepEqual(again, { runs: 0, places: 0, rain: 0, settings: 0 });
+  assert.deepEqual(again, { runs: 0, places: 0, sites: 0, rain: 0, settings: 0 });
 });

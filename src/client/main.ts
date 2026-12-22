@@ -28,6 +28,8 @@ const ui: Ui = {
   draft: null,
   placeOpen: false,
   placeNew: { country: "", city: "", error: "" },
+  siteOpen: false,
+  siteNew: { name: "", error: "" },
   settingsOpen: false,
   badge: null,
   passportOpen: false,
@@ -91,12 +93,15 @@ function draftFromRun(date: string): Draft {
   const lastPlace = store.setting("last_place_id", "");
   const placeMap = store.placeMap();
   const placeId = existing?.placeId ?? (placeMap.has(lastPlace) ? lastPlace : (store.places()[0]?.id ?? ""));
+  const existingSite = existing?.siteId ? store.siteMap().get(existing.siteId) : undefined;
+  const siteId = existingSite && existingSite.placeId === placeId ? existingSite.id : store.defaultSiteFor(placeId);
   return {
     date,
     minutes: String(existing?.minutes ?? store.setting("last_minutes", "35")),
     km: existing?.km !== null && existing?.km !== undefined ? String(existing.km) : "",
     kmOpen: existing?.km !== null && existing?.km !== undefined,
     placeId,
+    siteId,
     note: existing?.note ?? "",
     runId: existing?.id ?? null,
   };
@@ -135,6 +140,7 @@ const actions: Actions = {
     ui.yearbookYear = null;
     ui.draft = draftFromRun(date);
     ui.placeOpen = false;
+    ui.siteOpen = false;
     ui.enter = true;
     ui.placeNew = { country: "", city: "", error: "" };
     if (!ui.draft.placeId) ui.placeOpen = true;
@@ -146,6 +152,7 @@ const actions: Actions = {
   openSettings() {
     ui.draft = null;
     ui.placeOpen = false;
+    ui.siteOpen = false;
     ui.badge = null;
     ui.passportOpen = false;
     ui.yearbookYear = null;
@@ -155,6 +162,11 @@ const actions: Actions = {
     render();
   },
   closeSheet() {
+    if (ui.siteOpen) {
+      ui.siteOpen = false;
+      render();
+      return;
+    }
     if (ui.placeOpen) {
       ui.placeOpen = false;
       render();
@@ -164,6 +176,7 @@ const actions: Actions = {
       ui.draft = null;
       ui.settingsOpen = false;
       ui.placeOpen = false;
+      ui.siteOpen = false;
       ui.badge = null;
       ui.passportOpen = false;
       ui.yearbookYear = null;
@@ -176,6 +189,7 @@ const actions: Actions = {
     ui.draft = null;
     ui.settingsOpen = false;
     ui.placeOpen = false;
+    ui.siteOpen = false;
     ui.badge = null;
     ui.passportOpen = false;
     ui.yearbookYear = null;
@@ -194,6 +208,7 @@ const actions: Actions = {
   openBadge(target) {
     ui.draft = null;
     ui.placeOpen = false;
+    ui.siteOpen = false;
     ui.settingsOpen = false;
     ui.passportOpen = false;
     ui.yearbookYear = null;
@@ -204,6 +219,7 @@ const actions: Actions = {
   openPassport() {
     ui.draft = null;
     ui.placeOpen = false;
+    ui.siteOpen = false;
     ui.settingsOpen = false;
     ui.badge = null;
     ui.yearbookYear = null;
@@ -214,6 +230,7 @@ const actions: Actions = {
   openYearbook(year) {
     ui.draft = null;
     ui.placeOpen = false;
+    ui.siteOpen = false;
     ui.settingsOpen = false;
     ui.badge = null;
     ui.passportOpen = false;
@@ -282,12 +299,15 @@ const actions: Actions = {
     const existing = findRunOn(date);
     if (existing) {
       // the sheet always shows the day you point at: edit what is there
+      const placeId = existing.placeId || draft.placeId;
+      const site = existing.siteId ? store.siteMap().get(existing.siteId) : undefined;
       ui.draft = {
         date,
         minutes: String(existing.minutes),
         km: existing.km !== null ? String(existing.km) : "",
         kmOpen: existing.km !== null,
-        placeId: existing.placeId || draft.placeId,
+        placeId,
+        siteId: site && site.placeId === placeId ? site.id : store.defaultSiteFor(placeId),
         note: existing.note,
         runId: existing.id,
       };
@@ -333,8 +353,8 @@ const actions: Actions = {
     const before = derive(store, todayKey());
     const editing = draft.runId !== null;
     mutate(() => {
-      if (draft.runId) store.updateRun(draft.runId, { date: draft.date, minutes, km, placeId: draft.placeId, note });
-      else store.addRun({ date: draft.date, minutes, km, placeId: draft.placeId, note });
+      if (draft.runId) store.updateRun(draft.runId, { date: draft.date, minutes, km, placeId: draft.placeId, siteId: draft.siteId, note });
+      else store.addRun({ date: draft.date, minutes, km, placeId: draft.placeId, siteId: draft.siteId, note });
       if (store.hasRain(draft.date)) store.setRain(draft.date, false);
     });
     ui.draft = null; // a second tap on Save while the sheet slides out must not add a run twice
@@ -361,6 +381,7 @@ const actions: Actions = {
     ui.draft = null;
     closeOverlayAnimated(() => {
       ui.placeOpen = false;
+      ui.siteOpen = false;
       render();
       toast("Run deleted", {
         actionLabel: "Undo",
@@ -381,11 +402,16 @@ const actions: Actions = {
     render({ keepScroll: true });
   },
   draftSelectPlace(id) {
-    if (ui.draft) ui.draft.placeId = id;
+    if (ui.draft) {
+      ui.draft.placeId = id;
+      ui.draft.siteId = store.defaultSiteFor(id);
+    }
     ui.placeOpen = false;
+    ui.siteOpen = false;
     render();
   },
   openPlacePicker() {
+    ui.siteOpen = false;
     ui.placeOpen = true;
     ui.placeNew = { country: "", city: "", error: "" };
     render();
@@ -401,9 +427,49 @@ const actions: Actions = {
       render();
       return;
     }
-    if (ui.draft) ui.draft.placeId = result.place.id;
+    if (ui.draft) {
+      ui.draft.placeId = result.place.id;
+      ui.draft.siteId = store.defaultSiteFor(result.place.id);
+    }
     ui.placeNew = { country: "", city: "", error: "" };
     ui.placeOpen = false;
+    render();
+  },
+  openSitePicker() {
+    if (!ui.draft) return;
+    if (!ui.draft.placeId) {
+      ui.placeOpen = true;
+      ui.placeNew = { country: "", city: "", error: "" };
+      render();
+      return;
+    }
+    ui.siteOpen = true;
+    ui.siteNew = { name: "", error: "" };
+    render();
+  },
+  closeSitePicker() {
+    ui.siteOpen = false;
+    render();
+  },
+  draftSelectSite(id) {
+    if (!ui.draft) return;
+    const site = id ? store.siteMap().get(id) : undefined;
+    ui.draft.siteId = site && site.placeId === ui.draft.placeId ? site.id : "";
+    ui.siteOpen = false;
+    render();
+  },
+  siteNewSubmit() {
+    const draft = ui.draft;
+    if (!draft) return;
+    const result = store.addSite(draft.placeId, ui.siteNew.name);
+    if (!result.site) {
+      ui.siteNew.error = result.error ?? "Give the site a name.";
+      render();
+      return;
+    }
+    draft.siteId = result.site.id;
+    ui.siteNew = { name: "", error: "" };
+    ui.siteOpen = false;
     render();
   },
   placeRemove(id) {
@@ -471,7 +537,7 @@ const actions: Actions = {
       return;
     }
     const payload = result.payload;
-    let counts = { runs: 0, places: 0, rain: 0, settings: 0 };
+    let counts = { runs: 0, places: 0, sites: 0, rain: 0, settings: 0 };
     mutate(() => {
       counts = store.importData(payload);
     });
@@ -480,6 +546,7 @@ const actions: Actions = {
     const parts: string[] = [];
     if (counts.runs) parts.push(`${counts.runs} run${counts.runs === 1 ? "" : "s"}`);
     if (counts.places) parts.push(`${counts.places} place${counts.places === 1 ? "" : "s"}`);
+    if (counts.sites) parts.push(`${counts.sites} site${counts.sites === 1 ? "" : "s"}`);
     if (counts.rain) parts.push(`${counts.rain} rain check${counts.rain === 1 ? "" : "s"}`);
     if (counts.settings) parts.push(`${counts.settings} setting${counts.settings === 1 ? "" : "s"}`);
     const skipped = payload.skipped > 0 ? ` · ${payload.skipped} skipped` : "";

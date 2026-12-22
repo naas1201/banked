@@ -15,6 +15,7 @@ const UNITS: Record<string, [string, string]> = {
   days: ["day", "days"],
   times: ["time", "times"],
   checks: ["check", "checks"],
+  sites: ["site", "sites"],
 };
 
 function pluralUnit(unit: string, n: number): string {

@@ -15,7 +15,7 @@ export function backoffMs(attempt: number): number {
 
 function signature(store: Store): string {
   const d = store.state.dirty;
-  return [d.runs.join(","), d.places.join(","), d.rain.join(","), d.settings.join(",")].join("|");
+  return [d.runs.join(","), d.places.join(","), d.sites.join(","), d.rain.join(","), d.settings.join(",")].join("|");
 }
 
 /** Pushes dirty rows, pulls remote ones, retries with backoff while the app is open. */
@@ -43,7 +43,7 @@ export class SyncEngine {
     this.status = {
       phase,
       lastAt: this.status.lastAt,
-      pending: d.runs.length + d.places.length + d.rain.length + d.settings.length,
+      pending: d.runs.length + d.places.length + d.sites.length + d.rain.length + d.settings.length,
     };
     for (const fn of this.subs) fn(this.status);
   }

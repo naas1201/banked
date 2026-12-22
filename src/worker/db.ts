@@ -1,5 +1,5 @@
 import { createClient, type Client } from "@libsql/client/web";
-import type { ChangeSet, Cursors, Run, Place, RainCheck, Setting, SyncRequest, SyncResponse } from "../shared/types.ts";
+import type { ChangeSet, Cursors, Run, Place, RainCheck, Setting, Site, SyncRequest, SyncResponse } from "../shared/types.ts";
 import { emptyChangeSet } from "../shared/types.ts";
 
 export type DbEnv = { TURSO_URL?: string; TURSO_TOKEN?: string };
@@ -14,14 +14,14 @@ async function applyChanges(db: Client, changes: ChangeSet): Promise<void> {
 
   for (const r of changes.runs) {
     stmts.push({
-      sql: `insert into runs (id, date, minutes, km, place_id, note, deleted, created_at, updated_at)
-            values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      sql: `insert into runs (id, date, minutes, km, place_id, site_id, note, deleted, created_at, updated_at)
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             on conflict(id) do update set
               date = excluded.date, minutes = excluded.minutes, km = excluded.km,
-              place_id = excluded.place_id, note = excluded.note, deleted = excluded.deleted,
-              updated_at = excluded.updated_at
+              place_id = excluded.place_id, site_id = excluded.site_id, note = excluded.note,
+              deleted = excluded.deleted, updated_at = excluded.updated_at
             where excluded.updated_at >= runs.updated_at`,
-      args: [r.id, r.date, r.minutes, r.km, r.placeId, r.note, r.deleted, r.createdAt, r.updatedAt],
+      args: [r.id, r.date, r.minutes, r.km, r.placeId, r.siteId, r.note, r.deleted, r.createdAt, r.updatedAt],
     });
   }
   for (const p of changes.places) {
@@ -33,6 +33,17 @@ async function applyChanges(db: Client, changes: ChangeSet): Promise<void> {
               updated_at = excluded.updated_at
             where excluded.updated_at >= places.updated_at`,
       args: [p.id, p.country, p.city, p.deleted, p.createdAt, p.updatedAt],
+    });
+  }
+  for (const s of changes.sites) {
+    stmts.push({
+      sql: `insert into sites (id, place_id, name, deleted, created_at, updated_at)
+            values (?, ?, ?, ?, ?, ?)
+            on conflict(id) do update set
+              place_id = excluded.place_id, name = excluded.name, deleted = excluded.deleted,
+              updated_at = excluded.updated_at
+            where excluded.updated_at >= sites.updated_at`,
+      args: [s.id, s.placeId, s.name, s.deleted, s.createdAt, s.updatedAt],
     });
   }
   for (const r of changes.rain) {
@@ -62,7 +73,7 @@ async function pullChanges(db: Client, since: Cursors): Promise<{ changes: Chang
   const next: Cursors = { ...since };
 
   const runs = await db.execute({
-    sql: `select id, date, minutes, km, place_id, note, deleted, created_at, updated_at
+    sql: `select id, date, minutes, km, place_id, site_id, note, deleted, created_at, updated_at
           from runs where updated_at > ? order by updated_at, id`,
     args: [since.runs],
   });
@@ -73,6 +84,7 @@ async function pullChanges(db: Client, since: Cursors): Promise<{ changes: Chang
       minutes: Number(row.minutes),
       km: row.km === null ? null : Number(row.km),
       placeId: String(row.place_id),
+      siteId: String(row.site_id ?? ""),
       note: String(row.note),
       deleted: Number(row.deleted) === 1 ? 1 : 0,
       createdAt: Number(row.created_at),
@@ -98,6 +110,24 @@ async function pullChanges(db: Client, since: Cursors): Promise<{ changes: Chang
     };
     changes.places.push(p);
     if (p.updatedAt > next.places) next.places = p.updatedAt;
+  }
+
+  const sites = await db.execute({
+    sql: `select id, place_id, name, deleted, created_at, updated_at
+          from sites where updated_at > ? order by updated_at, id`,
+    args: [since.sites],
+  });
+  for (const row of sites.rows) {
+    const s: Site = {
+      id: String(row.id),
+      placeId: String(row.place_id),
+      name: String(row.name),
+      deleted: Number(row.deleted) === 1 ? 1 : 0,
+      createdAt: Number(row.created_at),
+      updatedAt: Number(row.updated_at),
+    };
+    changes.sites.push(s);
+    if (s.updatedAt > next.sites) next.sites = s.updatedAt;
   }
 
   const rain = await db.execute({

@@ -1,4 +1,4 @@
-import type { Place, RainCheck, Run } from "./types.ts";
+import type { Place, RainCheck, Run, Site } from "./types.ts";
 import { addDays, diffDays, weekStart, weekday } from "./dates.ts";
 import { accountStart, buildDayIndex, perfectWeeks } from "./stats.ts";
 
@@ -14,6 +14,7 @@ export type Metrics = {
   weekendRuns: number;
   longestRun: number;
   longestKm: number;
+  sites: number;
 };
 export type Milestone = { date: string; metrics: Metrics };
 
@@ -24,7 +25,7 @@ export function materialOfTier(index: number): number {
 }
 
 function zeroMetrics(): Metrics {
-  return { runs: 0, minutes: 0, km: 0, perfectWeeks: 0, countries: 0, streak: 0, comebacks: 0, rainChecks: 0, weekendRuns: 0, longestRun: 0, longestKm: 0 };
+  return { runs: 0, minutes: 0, km: 0, perfectWeeks: 0, countries: 0, streak: 0, comebacks: 0, rainChecks: 0, weekendRuns: 0, longestRun: 0, longestKm: 0, sites: 0 };
 }
 
 export type Tier = { threshold: number; title: string };
@@ -198,6 +199,20 @@ export const FAMILIES: FamilyDef[] = [
       { threshold: 42.2, title: "Marathon Day" },
     ],
   },
+  {
+    key: "sites",
+    title: "Jogging sites",
+    blurb: "Named parks, loops and routes you keep coming back to.",
+    unit: "sites",
+    glyph: "passport",
+    metric: "sites",
+    tiers: [
+      { threshold: 1, title: "Local Loop" },
+      { threshold: 3, title: "Three Sites" },
+      { threshold: 5, title: "Five Sites" },
+      { threshold: 10, title: "Ten Sites" },
+    ],
+  },
 ];
 
 /**
@@ -206,7 +221,7 @@ export const FAMILIES: FamilyDef[] = [
  * earned. The streak metric is the best Mon-Fri kept streak up to that day (rain checks keep,
  * today stays open while empty).
  */
-export function buildHistory(runs: Run[], places: Place[], rain: RainCheck[], today: string): Milestone[] {
+export function buildHistory(runs: Run[], places: Place[], rain: RainCheck[], today: string, sites: Site[] = []): Milestone[] {
   const start = accountStart(runs, rain);
   if (!start || start > today) return [];
   const byDate = new Map<string, Run[]>();
@@ -222,6 +237,9 @@ export function buildHistory(runs: Run[], places: Place[], rain: RainCheck[], to
   for (const r of rain) if (!r.deleted) rainDates.add(r.date);
   const perfect = new Set(perfectWeeks(buildDayIndex(runs, rain), today, start));
   const seenCountries = new Set<string>();
+  const siteIds = new Set<string>();
+  for (const s of sites) if (!s.deleted) siteIds.add(s.id);
+  const seenSites = new Set<string>();
   const m = zeroMetrics();
   let lastRunDate: string | null = null;
   let currentStreak = 0;
@@ -240,6 +258,7 @@ export function buildHistory(runs: Run[], places: Place[], rain: RainCheck[], to
       if (r.minutes > m.longestRun) m.longestRun = r.minutes;
       const c = country.get(r.placeId);
       if (c) seenCountries.add(c);
+      if (r.siteId && siteIds.has(r.siteId)) seenSites.add(r.siteId);
       if (weekday(d) > 5) m.weekendRuns += 1;
     }
     if (dayRuns.length > 0) {
@@ -247,6 +266,7 @@ export function buildHistory(runs: Run[], places: Place[], rain: RainCheck[], to
       lastRunDate = d;
     }
     m.countries = seenCountries.size;
+    m.sites = seenSites.size;
     if (rainDates.has(d)) m.rainChecks += 1;
     if (weekday(d) === 5 && perfect.has(weekStart(d))) m.perfectWeeks += 1;
     if (weekday(d) <= 5) {
@@ -290,8 +310,8 @@ function earnedDateFor(history: Milestone[], metric: keyof Metrics, threshold: n
   return null;
 }
 
-export function computeBadges(runs: Run[], places: Place[], rain: RainCheck[], today: string): BadgeSet {
-  const history = buildHistory(runs, places, rain, today);
+export function computeBadges(runs: Run[], places: Place[], rain: RainCheck[], today: string, sites: Site[] = []): BadgeSet {
+  const history = buildHistory(runs, places, rain, today, sites);
   const latest: Metrics = history.length ? history[history.length - 1].metrics : zeroMetrics();
   const earnedIds: string[] = [];
   const families: FamilyView[] = FAMILIES.map((f) => {

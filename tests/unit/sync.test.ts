@@ -27,11 +27,13 @@ test("collectChanges only ships dirty rows", () => {
   state.rain = [{ date: "2026-11-11", reason: "", deleted: 0, createdAt: 1, updatedAt: 1 }];
   state.settings = { goal_minutes: "150" };
   state.settingStamps = { goal_minutes: 77 };
-  state.dirty = { runs: ["b"], places: ["p_makati"], rain: ["2026-11-11"], settings: ["goal_minutes"] };
+  state.sites = [{ id: "s_loop", placeId: "p_makati", name: "Loop", deleted: 0, createdAt: 1, updatedAt: 1 }];
+  state.dirty = { runs: ["b"], places: ["p_makati"], sites: ["s_loop"], rain: ["2026-11-11"], settings: ["goal_minutes"] };
   assert.equal(hasPendingChanges(state), true);
   const changes = collectChanges(state);
   assert.deepEqual(changes.runs.map((r) => r.id), ["b"]);
   assert.equal(changes.places.length, 1);
+  assert.deepEqual(changes.sites.map((s) => s.id), ["s_loop"]);
   assert.equal(changes.rain.length, 1);
   assert.deepEqual(changes.settings, [{ key: "goal_minutes", value: "150", updatedAt: 77 }]);
 });
@@ -45,20 +47,21 @@ test("applyServerResponse advances cursors, merges and clears pushed dirty rows"
   state.dirty.settings = ["goal_minutes"];
   const out = applyServerResponse(state, {
     serverTime: 5000,
-    since: { runs: 100, places: 0, rain: 0, settings: 100 },
+    since: { runs: 100, places: 0, sites: 0, rain: 0, settings: 100 },
     changes: {
       runs: [T("2026-11-09", 30, null, "p_makati", { id: "a", updatedAt: 100 })],
       places: [],
+      sites: [],
       rain: [],
       settings: [{ key: "goal_minutes", value: "150", updatedAt: 100 }],
     },
   });
-  assert.deepEqual(out.since, { runs: 100, places: 0, rain: 0, settings: 100 });
+  assert.deepEqual(out.since, { runs: 100, places: 0, sites: 0, rain: 0, settings: 100 });
   assert.equal(out.lastSyncAt, 5000);
-  assert.deepEqual(out.dirty, { runs: [], places: [], rain: [], settings: [] });
+  assert.deepEqual(out.dirty, { runs: [], places: [], sites: [], rain: [], settings: [] });
   assert.equal(hasPendingChanges(out), false);
-  const again = applyServerResponse(out, { serverTime: 5001, since: zeroCursors(), changes: { runs: [], places: [], rain: [], settings: [] } });
-  assert.deepEqual(again.since, { runs: 100, places: 0, rain: 0, settings: 100 }); // never moves backwards
+  const again = applyServerResponse(out, { serverTime: 5001, since: zeroCursors(), changes: { runs: [], places: [], sites: [], rain: [], settings: [] } });
+  assert.deepEqual(again.since, { runs: 100, places: 0, sites: 0, rain: 0, settings: 100 }); // never moves backwards
 });
 
 test("a remote delete (soft tombstone) replaces a live local row", () => {
