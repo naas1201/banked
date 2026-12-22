@@ -344,40 +344,67 @@ function sheetShell(ctx: Ctx, label: string, ...children: HTMLElement[]): HTMLEl
 function familySheet(ctx: Ctx, family: FamilyView, threshold?: number): HTMLElement {
   const total = family.tiers.length;
   const earned = family.earnedCount;
-  const selected = threshold !== undefined ? family.tiers.find((t) => t.threshold === threshold) : undefined;
+  const selectedIndex = threshold !== undefined ? family.tiers.findIndex((t) => t.threshold === threshold) : -1;
+  const selected = selectedIndex >= 0 ? family.tiers[selectedIndex] : undefined;
   const next = family.next;
-  const prevThreshold = earned > 0 ? family.tiers[earned - 1].threshold : 0;
-  const span = next ? next.threshold - prevThreshold : 1;
-  const ratio = next ? Math.max(0, Math.min(1, (family.value - prevThreshold) / span)) : 1;
-  const percent = Math.round(ratio * 100);
-  const medalTier = earned > 0 ? String(earned) : "";
-  const material = earned > 0 ? materialOfTier(earned - 1) : 1;
-  const kicker = selected
-    ? `${family.title} · tier ${ROMAN[family.tiers.indexOf(selected)]}`
-    : earned > 0
-      ? `${family.title} · tier ${ROMAN[earned - 1]} of ${ROMAN[total - 1]}`
-      : `${family.title} · no tier yet`;
-  const title = selected ? selected.title : family.title;
-  const earnedDate = selected ? selected.earnedDate : earned > 0 ? family.tiers[earned - 1].earnedDate : null;
 
-  const orbit = heroOrbit(family.glyph, medalTier, percent, earned > 0, material, family.crowned);
+  let percent: number;
+  let material: number;
+  let medalTier: string;
+  let medalEarned: boolean;
+  let kicker: string;
+  let title: string;
+  let earnedDate: string | null;
+  let secondLabel: string;
+  let secondValue: string;
+  let footLeft: string;
+  let footRight: string;
+
+  if (selected) {
+    const i = selectedIndex;
+    const prev = i > 0 ? family.tiers[i - 1].threshold : 0;
+    const span = Math.max(1, selected.threshold - prev);
+    percent = selected.earned ? 100 : Math.round(Math.max(0, Math.min(1, (family.value - prev) / span)) * 100);
+    material = materialOfTier(i);
+    medalTier = ROMAN[i];
+    medalEarned = selected.earned;
+    kicker = `${family.title} · tier ${ROMAN[i]}`;
+    title = selected.title;
+    earnedDate = selected.earnedDate;
+    secondLabel = "Tier goal";
+    secondValue = thresholdLabel(family.unit, selected.threshold);
+    footLeft = `${percent}% of tier ${ROMAN[i]}`;
+    footRight = selected.earned ? "earned" : `${thresholdLabel(family.unit, Math.max(0, selected.threshold - family.value))} to go`;
+  } else {
+    const prevThreshold = earned > 0 ? family.tiers[earned - 1].threshold : 0;
+    const span = next ? next.threshold - prevThreshold : 1;
+    const ratio = next ? Math.max(0, Math.min(1, (family.value - prevThreshold) / span)) : 1;
+    percent = Math.round(ratio * 100);
+    material = earned > 0 ? materialOfTier(earned - 1) : 1;
+    medalTier = earned > 0 ? ROMAN[earned - 1] : "";
+    medalEarned = earned > 0;
+    kicker = earned > 0 ? `${family.title} · tier ${ROMAN[earned - 1]} of ${ROMAN[total - 1]}` : `${family.title} · no tier yet`;
+    title = family.title;
+    earnedDate = earned > 0 ? family.tiers[earned - 1].earnedDate : null;
+    secondLabel = next ? "Next tier" : "Top tier";
+    secondValue = next ? thresholdLabel(family.unit, next.threshold) : "Reached";
+    footLeft = next ? `${percent}% to tier ${ROMAN[earned] ?? earned + 1}` : "All tiers earned";
+    footRight = next ? `${thresholdLabel(family.unit, Math.max(0, next.remaining))} to go` : family.crowned ? "crowned" : "complete";
+  }
+
+  const orbit = heroOrbit(family.glyph, medalTier, percent, medalEarned, material, medalEarned && family.crowned);
 
   const stats = h(
     "div",
     { class: "badge-stats" },
     h("div", { class: "badge-stat" }, h("span", { class: "badge-stat-label" }, "Now"), h("span", { class: "badge-stat-value" }, tierLabel(family.unit, family.value))),
-    h(
-      "div",
-      { class: "badge-stat" },
-      h("span", { class: "badge-stat-label" }, next ? "Next tier" : "Top tier"),
-      h("span", { class: "badge-stat-value" }, next ? thresholdLabel(family.unit, next.threshold) : "Reached"),
-    ),
+    h("div", { class: "badge-stat" }, h("span", { class: "badge-stat-label" }, secondLabel), h("span", { class: "badge-stat-value" }, secondValue)),
   );
 
   const ladder = h("div", { class: "tier-ladder", role: "list" });
   family.tiers.forEach((tier, i) => {
     const state = tier.earned ? "earned" : next && tier.threshold === next.threshold ? "next" : "locked";
-    const isSelected = threshold !== undefined && tier.threshold === threshold;
+    const isSelected = selectedIndex === i;
     const row = h(
       "div",
       { class: `tier-row is-${state} mat-${materialOfTier(i)}${isSelected ? " is-selected" : ""}`, role: "listitem" },
@@ -419,8 +446,8 @@ function familySheet(ctx: Ctx, family: FamilyView, threshold?: number): HTMLElem
     h(
       "div",
       { class: "fam-foot" },
-      h("span", {}, next ? `${percent}% to tier ${ROMAN[earned] ?? earned + 1}` : "All tiers earned"),
-      h("span", {}, next ? `${thresholdLabel(family.unit, Math.max(0, next.remaining))} to go` : family.crowned ? "crowned" : "complete"),
+      h("span", {}, footLeft),
+      h("span", {}, footRight),
     ),
     h("div", { class: "section-title tight" }, "Tiers"),
     ladder,
