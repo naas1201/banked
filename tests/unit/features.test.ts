@@ -144,6 +144,10 @@ test("import rejects non-JSON, non-export and oversize files", () => {
     if (!res.ok) assert.equal(res.error, "That file is not a Banked export.");
   }
 
+  const oversized = parseImport("x".repeat(2_000_001), TODAY);
+  assert.equal(oversized.ok, false);
+  if (!oversized.ok) assert.equal(oversized.error, "That file is too large to import.");
+
   const huge = JSON.stringify({ runs: Array.from({ length: IMPORT_MAX_ROWS + 1 }, () => ({})) });
   const res = parseImport(huge, TODAY);
   assert.equal(res.ok, false);

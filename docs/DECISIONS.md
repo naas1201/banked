@@ -174,7 +174,8 @@ to see what was weighed before changing the code.
   `runs`/`places`/`rain` and `settings` as a key->value map (array of Setting rows also accepted).
   Refuses non-JSON ("That file is not valid JSON."), anything without those keys ("That file is
   not a Banked export.") and more than `IMPORT_MAX_ROWS = 20000` rows ("That file is too large to
-  import."); the UI also refuses files over `LIMITS.bodyBytes` (2 MB). Every row goes through the
+  import."); `parseImport` refuses inputs over `IMPORT_MAX_CHARS = 2_000_000` characters and the
+  UI also refuses files over `LIMITS.bodyBytes` (2 MB). Every row goes through the
   same `cleanRun`/`cleanPlace`/`cleanRain(today)`/`cleanSetting` validators the Worker uses; bad
   rows are skipped and counted. `Store.importData` merges per key last-write-wins with the same
   rule sync uses (an equal `updatedAt` replaces), marks accepted rows dirty so the next sync

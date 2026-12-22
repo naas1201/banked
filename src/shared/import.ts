@@ -21,7 +21,10 @@ const NOT_EXPORT = "That file is not a Banked export.";
  * Worker uses; rows that fail are skipped and counted, never stored. Settings are exported as a
  * `key -> value` map, so they are accepted in that shape as well as an array of Setting rows.
  */
+export const IMPORT_MAX_CHARS = 2_000_000;
+
 export function parseImport(text: string, today: string): ImportResult {
+  if (text.length > IMPORT_MAX_CHARS) return { ok: false, error: "That file is too large to import." };
   let raw: unknown;
   try {
     raw = JSON.parse(text);
