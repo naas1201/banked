@@ -210,5 +210,8 @@ list and the reasoning.
 
 ## License
 
-[MIT Non-Commercial (MIT-NC)](LICENSE): use, copy, modify and share for non-commercial
-purposes; commercial use needs written permission from the copyright holder.
+[MIT + NO CLAUDE (MITNC-1.0)](LICENSE): MIT-style terms for everyone except Anthropic, PBC,
+its affiliates, and the people, crawlers, models and pipelines acting for them. That makes it
+source-available rather than OSI open source, which is the point. The full terms are in
+[`LICENSE`](LICENSE); the license text comes from
+[the-shop/mitnc](https://github.com/the-shop/mitnc).

@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "description": "Time-first jogging PWA: minutes banked, country by country.",
+  "license": "SEE LICENSE IN LICENSE",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "node scripts/build.ts",
