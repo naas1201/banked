@@ -248,10 +248,11 @@ the additive migration `0002_sites.sql`. Old rows, old stamps and old clients ke
 missing `siteId` and missing `sites` default to empty everywhere.
 
 - **Ids and validation.** `siteIdFor(placeId, name)` is `s_` + FNV-1a of the lowercased,
-  whitespace-normalised `placeId|name`; names normalise like places (trim, collapse spaces,
-  capitalise words, 1..60 chars, controls rejected). `cleanSite` enforces the same on the
-  server; `cleanRun` accepts `siteId` or `""` and rejects malformed ids. `siteIdFor`
-  normalises internally so callers cannot create a second id for the same name.
+  whitespace-normalised `placeId|name`. The client `normalizeSiteName` trims, collapses spaces
+  and capitalises words like place names; the server `cleanSite` enforces length 1..60,
+  trimming/collapsing and rejects control characters. `cleanRun` accepts `siteId` or `""` and
+  rejects malformed ids. `siteIdFor` normalises whitespace/case internally so callers cannot
+  create a second id for the same name.
 - **Sync and storage.** `sites` is a first-class table in types, validation, dirty state,
   cursors, the Worker batch/pull, import/export and local storage. `LIMITS.push.sites = 1000`
   and total rows includes sites. Old request bodies without `sites` are valid; cursors default

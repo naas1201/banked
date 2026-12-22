@@ -237,8 +237,8 @@ export function buildHistory(runs: Run[], places: Place[], rain: RainCheck[], to
   for (const r of rain) if (!r.deleted) rainDates.add(r.date);
   const perfect = new Set(perfectWeeks(buildDayIndex(runs, rain), today, start));
   const seenCountries = new Set<string>();
-  const siteIds = new Set<string>();
-  for (const s of sites) if (!s.deleted) siteIds.add(s.id);
+  const sitePlace = new Map<string, string>();
+  for (const s of sites) if (!s.deleted) sitePlace.set(s.id, s.placeId);
   const seenSites = new Set<string>();
   const m = zeroMetrics();
   let lastRunDate: string | null = null;
@@ -258,7 +258,7 @@ export function buildHistory(runs: Run[], places: Place[], rain: RainCheck[], to
       if (r.minutes > m.longestRun) m.longestRun = r.minutes;
       const c = country.get(r.placeId);
       if (c) seenCountries.add(c);
-      if (r.siteId && siteIds.has(r.siteId)) seenSites.add(r.siteId);
+      if (r.siteId && sitePlace.get(r.siteId) === r.placeId) seenSites.add(r.siteId);
       if (weekday(d) > 5) m.weekendRuns += 1;
     }
     if (dayRuns.length > 0) {

@@ -93,12 +93,13 @@ test("passport makes one stamp per site, keeps city stamps and counts cities onc
 test("sites badge family earns 1/3/5/10 and ignores deleted/unknown sites", () => {
   assert.equal(FAMILIES.length, 12);
   assert.equal(FAMILIES.reduce((n, f) => n + f.tiers.length, 0), 51);
-  const places = [P("p_manila", "🇵🇭", "Manila")];
+  const places = [P("p_manila", "🇵🇭", "Manila"), P("p_paris", "France", "Paris")];
   const sites = [
     S("s1", "p_manila", "Rizal Park"),
     S("s2", "p_manila", "Luneta Loop"),
     S("s3", "p_manila", "Baywalk"),
     S("s4", "p_manila", "Gone", 1),
+    S("s5", "p_paris", "Seine Loop"),
   ];
   const runs = [
     T("2026-12-01", 30, null, "p_manila", { siteId: "s1" }),
@@ -107,6 +108,7 @@ test("sites badge family earns 1/3/5/10 and ignores deleted/unknown sites", () =
     T("2026-12-04", 30, null, "p_manila", { siteId: "s4" }),
     T("2026-12-05", 30, null, "p_manila", { siteId: "s_unknown" }),
     T("2026-12-06", 30, null, "p_manila", { siteId: "s3", deleted: 1 }),
+    T("2026-12-07", 30, null, "p_manila", { siteId: "s5" }), // a Paris site on a Manila run is ignored
   ];
   const set = computeBadges(runs, places, [], "2026-12-07", sites);
   const fam = set.families.find((f) => f.key === "sites")!;
