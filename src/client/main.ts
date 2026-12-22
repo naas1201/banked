@@ -4,8 +4,12 @@ import { badgeTitle } from "../shared/badges.ts";
 import { clearAuthKeyAndVault, clearLocalData, currentMonth, derive, getAuthKey, loadSeenBadges, recoverAuthKey, requestPersistence, saveSeenBadges, Store, setAuthKey, todayKey } from "./store.ts";
 import { SyncEngine, type SyncStatus } from "./sync.ts";
 import { checkKey } from "./api.ts";
-import { animateSheetOut, bindSheetDrag, downloadFile, h, icon, reducedMotion, toast } from "./ui.ts";
-import type { Actions, Ctx, Draft, Ui } from "./ctx.ts";
+import { animateSheetOut, bindSheetDrag, downloadFile, h, icon, reducedMotion, toast, toastActionActive, toastActionRemaining } from "./ui.ts";
+import type { Actions, Ctx, Draft, Tab, Ui } from "./ctx.ts";
+import { formatQuickChips } from "../shared/prefs.ts";
+import { parseImport } from "../shared/import.ts";
+import { LIMITS } from "../shared/validate.ts";
+import { nextMonth, prevMonth } from "../shared/dates.ts";
 import { renderHome, afterHome, renderSaveState } from "./views/home.ts";
 import { renderCalendar } from "./views/calendar.ts";
 import { renderBadges } from "./views/badges.ts";
@@ -24,8 +28,11 @@ const ui: Ui = {
   placeOpen: false,
   placeNew: { country: "", city: "", error: "" },
   settingsOpen: false,
+  badge: null,
   enter: false,
   anim: null,
+  tabDir: null,
+  monthDir: null,
   fresh: [],
   eraseArmed: false,
   authError: "",
@@ -86,6 +93,7 @@ function draftFromRun(date: string): Draft {
     km: existing?.km !== null && existing?.km !== undefined ? String(existing.km) : "",
     kmOpen: existing?.km !== null && existing?.km !== undefined,
     placeId,
+    note: existing?.note ?? "",
     runId: existing?.id ?? null,
   };
 }
@@ -98,12 +106,18 @@ function announceBadges(): void {
   ui.fresh = fresh;
   saveSeenBadges([...seen, ...fresh]);
   const label = fresh.length === 1 ? badgeTitle(fresh[0], set) : `${fresh.length} new badges`;
-  window.setTimeout(() => toast(`Badge earned · ${label}`, { duration: 3200 }), 950);
+  // never clobber an Undo toast: wait until the action window has closed
+  const show = (): void => toast(`Badge earned · ${label}`, { duration: 3200 });
+  window.setTimeout(() => {
+    if (toastActionActive()) window.setTimeout(() => { if (!toastActionActive()) show(); }, toastActionRemaining() + 150);
+    else show();
+  }, 950);
 }
 
 const actions: Actions = {
   openRun(date) {
     ui.settingsOpen = false;
+    ui.badge = null;
     ui.draft = draftFromRun(date);
     ui.placeOpen = false;
     ui.enter = true;
@@ -117,6 +131,7 @@ const actions: Actions = {
   openSettings() {
     ui.draft = null;
     ui.placeOpen = false;
+    ui.badge = null;
     ui.settingsOpen = true;
     ui.enter = true;
     ui.eraseArmed = false;
@@ -132,24 +147,73 @@ const actions: Actions = {
       ui.draft = null;
       ui.settingsOpen = false;
       ui.placeOpen = false;
+      ui.badge = null;
       render();
     });
   },
-  setTab(tab) {
+  setTab(tab, dir) {
     if (ui.tab === tab) return;
     ui.tab = tab;
     ui.draft = null;
     ui.settingsOpen = false;
     ui.placeOpen = false;
+    ui.badge = null;
+    ui.tabDir = dir ?? null;
     const swap = (): void => render();
     const doc = document as Document & { startViewTransition?: (cb: () => void) => void };
-    if (doc.startViewTransition && !reducedMotion()) doc.startViewTransition(swap);
+    if (!dir && doc.startViewTransition && !reducedMotion()) doc.startViewTransition(swap);
     else swap();
   },
-  setMonth(key) {
-    if (key > todayKey().slice(0, 7)) return;
+  setMonth(key, dir) {
+    if (key > todayKey().slice(0, 7) || key === ui.month) return;
+    ui.monthDir = dir ?? null;
     ui.month = key;
     render({ keepScroll: true });
+  },
+  openBadge(target) {
+    ui.draft = null;
+    ui.placeOpen = false;
+    ui.settingsOpen = false;
+    ui.badge = target;
+    ui.enter = true;
+    render({ keepScroll: true });
+  },
+  quickBankToday() {
+    const date = todayKey();
+    const before = derive(store, date);
+    let created: { id: string; minutes: number } | null = null;
+    mutate(() => {
+      const run = store.quickBank(date);
+      if (run) {
+        created = { id: run.id, minutes: run.minutes };
+        if (store.hasRain(date)) store.setRain(date, false);
+      }
+    });
+    if (!created) {
+      actions.openToday();
+      return;
+    }
+    const after = derive(store, date);
+    ui.anim = {
+      weekMinutesFrom: before.week.minutes,
+      weekMinutesTo: after.week.minutes,
+      totalFrom: before.total.minutes,
+      totalTo: after.total.minutes,
+      delta: Math.max(0, after.week.minutes - before.week.minutes),
+    };
+    announceBadges();
+    render({ keepScroll: true });
+    const { id, minutes } = created;
+    toast(`${minutes} min banked`, {
+      actionLabel: "Undo",
+      duration: 5000,
+      icon: "check",
+      onAction: () => {
+        mutate(() => store.deleteRun(id));
+        render({ keepScroll: true });
+        toast("Run removed", { duration: 1800 });
+      },
+    });
   },
   draftSetDate(date) {
     const today = todayKey();
@@ -164,6 +228,7 @@ const actions: Actions = {
         km: existing.km !== null ? String(existing.km) : "",
         kmOpen: existing.km !== null,
         placeId: existing.placeId || draft.placeId,
+        note: existing.note,
         runId: existing.id,
       };
     } else {
@@ -200,15 +265,18 @@ const actions: Actions = {
       }
       km = Math.round(parsed * 100) / 100;
     }
+    const note = draft.note.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+    if (note.length > LIMITS.noteLen) {
+      toast(`A note is limited to ${LIMITS.noteLen} characters.`);
+      return;
+    }
     const before = derive(store, todayKey());
     const editing = draft.runId !== null;
     mutate(() => {
-      if (draft.runId) store.updateRun(draft.runId, { date: draft.date, minutes, km, placeId: draft.placeId });
-      else store.addRun({ date: draft.date, minutes, km, placeId: draft.placeId });
+      if (draft.runId) store.updateRun(draft.runId, { date: draft.date, minutes, km, placeId: draft.placeId, note });
+      else store.addRun({ date: draft.date, minutes, km, placeId: draft.placeId, note });
       if (store.hasRain(draft.date)) store.setRain(draft.date, false);
     });
-    ui.draft = null;
-    ui.placeOpen = false;
     const after = derive(store, todayKey());
     ui.anim = {
       weekMinutesFrom: before.week.minutes,
@@ -217,24 +285,32 @@ const actions: Actions = {
       totalTo: after.total.minutes,
       delta: Math.max(0, after.week.minutes - before.week.minutes),
     };
-    announceBadges();
-    render();
-    toast(editing ? "Run updated" : `${minutes} min banked`, { duration: 2200, icon: "check" });
+    closeOverlayAnimated(() => {
+      ui.draft = null;
+      ui.placeOpen = false;
+      announceBadges();
+      render();
+      toast(editing ? "Run updated" : `${minutes} min banked`, { duration: 2200, icon: "check" });
+    });
   },
   draftDelete() {
     const draft = ui.draft;
     if (!draft?.runId) return;
     const id = draft.runId;
     mutate(() => store.deleteRun(id));
-    ui.draft = null;
-    render();
-    toast("Run deleted", {
-      actionLabel: "Undo",
-      duration: 4000,
-      onAction: () => {
-        mutate(() => store.restoreRun(id));
-        render({ keepScroll: true });
-      },
+    closeOverlayAnimated(() => {
+      ui.draft = null;
+      ui.placeOpen = false;
+      render();
+      toast("Run deleted", {
+        actionLabel: "Undo",
+        duration: 5000,
+        onAction: () => {
+          mutate(() => store.restoreRun(id));
+          render({ keepScroll: true });
+          toast("Run restored", { duration: 1800, icon: "check" });
+        },
+      });
     });
   },
   draftToggleRain() {
@@ -295,6 +371,60 @@ const actions: Actions = {
   setGoal(next) {
     mutate(() => store.setSetting("goal_minutes", String(next)));
     render({ keepScroll: true });
+  },
+  setQuickChip(index, raw) {
+    const clean = String(raw).trim();
+    const parsed = parseInt(clean, 10);
+    if (!/^\d{1,4}$/.test(clean) || !Number.isFinite(parsed) || parsed < 1 || parsed > 1440) {
+      toast("Minutes must be between 1 and 1440.");
+      render({ keepScroll: true });
+      return;
+    }
+    const current = store.quickChips();
+    if (index < 0 || index >= current.length) return;
+    if (current.some((n, i) => i !== index && n === parsed)) {
+      toast("Each chip needs a different number.");
+      render({ keepScroll: true });
+      return;
+    }
+    const next = current.slice();
+    next[index] = parsed;
+    next.sort((a, b) => a - b);
+    mutate(() => store.setSetting("quick_chips", formatQuickChips(next)));
+    render({ keepScroll: true });
+  },
+  async importFile(file) {
+    if (file.size > LIMITS.bodyBytes) {
+      toast("That file is too large to import.");
+      return;
+    }
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      toast("Couldn't read that file.");
+      return;
+    }
+    const result = parseImport(text, todayKey());
+    if (!result.ok) {
+      toast(result.error);
+      return;
+    }
+    const payload = result.payload;
+    let counts = { runs: 0, places: 0, rain: 0, settings: 0 };
+    mutate(() => {
+      counts = store.importData(payload);
+    });
+    announceBadges();
+    render({ keepScroll: true });
+    const parts: string[] = [];
+    if (counts.runs) parts.push(`${counts.runs} run${counts.runs === 1 ? "" : "s"}`);
+    if (counts.places) parts.push(`${counts.places} place${counts.places === 1 ? "" : "s"}`);
+    if (counts.rain) parts.push(`${counts.rain} rain check${counts.rain === 1 ? "" : "s"}`);
+    if (counts.settings) parts.push(`${counts.settings} setting${counts.settings === 1 ? "" : "s"}`);
+    const skipped = payload.skipped > 0 ? ` · ${payload.skipped} skipped` : "";
+    const message = parts.length > 0 ? `Imported ${parts.join(", ")}${skipped}` : payload.skipped > 0 ? `Nothing imported · ${payload.skipped} skipped` : "Nothing new to import";
+    toast(message, { duration: 3200, icon: parts.length > 0 ? "check" : undefined });
   },
   toggleEstimate() {
     const value = store.setting("show_estimate", "0") === "1" ? "0" : "1";
@@ -376,6 +506,7 @@ function render(opts: { keepScroll?: boolean } = {}): void {
   const view = ui.tab === "home" ? renderHome(ctx) : ui.tab === "calendar" ? renderCalendar(ctx) : renderBadges(ctx);
   view.dataset.tab = ui.tab;
   if (ui.anim) view.classList.add("just-saved");
+  if (ui.tabDir) view.classList.add(`tab-in-${ui.tabDir}`);
   const dock = ui.tab === "home" ? h("button", { type: "button", class: "dock", onclick: () => actions.openToday() }, icon("plus", 20, 2.2), h("span", {}, "I just ran")) : null;
   const overlay = renderSheets(ctx);
   const nodes: HTMLElement[] = [header, view];
@@ -395,6 +526,8 @@ function render(opts: { keepScroll?: boolean } = {}): void {
 
   ui.enter = false;
   ui.anim = null;
+  ui.tabDir = null;
+  ui.monthDir = null;
 
   if (opts.keepScroll) window.scrollTo(0, scrollY);
   else if (!overlay) window.scrollTo(0, 0);
@@ -413,6 +546,90 @@ sync.subscribe((state) => {
   if (ui.settingsOpen) render({ keepScroll: true });
 });
 
+/** Horizontal swipe: tabs anywhere on a view, months on the calendar grid. Touch and pen only. */
+function bindSwipes(): void {
+  const root = app();
+  let start: { x: number; y: number; t: number; id: number; inCal: boolean; tab: Tab } | null = null;
+  let horizontal = false;
+
+  const currentView = (): HTMLElement | null => document.querySelector<HTMLElement>(".view");
+  const resetView = (): void => {
+    const v = currentView();
+    if (!v) return;
+    v.style.transition = "transform 0.24s cubic-bezier(0.32, 0.72, 0, 1)";
+    v.style.transform = "";
+    window.setTimeout(() => {
+      if (v.isConnected) v.style.transition = "";
+    }, 260);
+  };
+
+  root.addEventListener("pointerdown", (e: PointerEvent) => {
+    if (e.pointerType === "mouse" || !e.isPrimary) return;
+    if (document.querySelector(".overlay")) return;
+    const target = e.target as Element | null;
+    if (target && target.closest("input, textarea, select, .cal-nav, .tabbar")) return;
+    start = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId, inCal: !!target?.closest(".cal-card"), tab: ui.tab };
+    horizontal = false;
+  });
+
+  root.addEventListener(
+    "pointermove",
+    (e: PointerEvent) => {
+      if (!start || e.pointerId !== start.id) return;
+      const dx = e.clientX - start.x;
+      const dy = e.clientY - start.y;
+      if (!horizontal) {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        if (Math.abs(dx) <= Math.abs(dy) * 1.2) {
+          start = null;
+          return;
+        }
+        horizontal = true;
+      }
+      const v = currentView();
+      if (v && !reducedMotion()) {
+        const clamped = Math.max(-64, Math.min(64, dx * 0.32));
+        v.style.transition = "none";
+        v.style.transform = `translateX(${clamped}px)`;
+      }
+      if (e.cancelable) e.preventDefault();
+    },
+    { passive: false },
+  );
+
+  const finish = (e: PointerEvent, commit: boolean): void => {
+    if (!start || e.pointerId !== start.id) return;
+    const s = start;
+    start = null;
+    if (!horizontal) return;
+    horizontal = false;
+    const dx = e.clientX - s.x;
+    const dy = e.clientY - s.y;
+    const dt = performance.now() - s.t;
+    resetView();
+    if (!commit || Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.3 || dt > 900) return;
+    const dir = dx < 0 ? "left" : "right";
+    if (s.inCal && s.tab === "calendar" && ui.tab === "calendar") {
+      const cur = todayKey().slice(0, 7);
+      if (dir === "left") {
+        const next = nextMonth(ui.month);
+        if (next <= cur) actions.setMonth(next, "left");
+      } else {
+        actions.setMonth(prevMonth(ui.month), "right");
+      }
+      return;
+    }
+    const order: Tab[] = ["home", "calendar", "badges"];
+    const i = order.indexOf(ui.tab);
+    const j = dir === "left" ? i + 1 : i - 1;
+    if (j < 0 || j >= order.length) return;
+    actions.setTab(order[j], dir);
+  };
+
+  root.addEventListener("pointerup", (e: PointerEvent) => finish(e, true));
+  root.addEventListener("pointercancel", (e: PointerEvent) => finish(e, false));
+}
+
 async function boot(): Promise<void> {
   store.load();
   const hadKey = await recoverAuthKey();
@@ -420,6 +637,7 @@ async function boot(): Promise<void> {
   render();
   if (hadKey) void sync.run();
 
+  bindSwipes();
   window.addEventListener("online", () => void sync.run());
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) return;

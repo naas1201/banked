@@ -3,6 +3,8 @@ import type { LocalState, Place, RainCheck, Run } from "../shared/types.ts";
 import { placeId as placeIdFor, normalizePlaceName } from "../shared/places.ts";
 import { accountStart, buildDayIndex, computeStreak, liveRain, liveRuns, personalBests, placeUsage, totals, weekSummary, perfectWeeks } from "../shared/stats.ts";
 import { computeBadges } from "../shared/badges.ts";
+import { parseQuickChips } from "../shared/prefs.ts";
+import type { ImportPayload } from "../shared/import.ts";
 import { localDateOf, monthKey } from "../shared/dates.ts";
 
 const STATE_KEY = "banked.state.v1";
@@ -94,7 +96,7 @@ export class Store {
     return Number.isFinite(n) && n >= 10 ? n : 150;
   }
 
-  addRun(input: { date: string; minutes: number; km: number | null; placeId: string }): Run {
+  addRun(input: { date: string; minutes: number; km: number | null; placeId: string; note?: string }): Run {
     const now = Date.now();
     const run: Run = {
       id: crypto.randomUUID(),
@@ -102,7 +104,7 @@ export class Store {
       minutes: Math.round(input.minutes),
       km: input.km,
       placeId: input.placeId,
-      note: "",
+      note: input.note ?? "",
       deleted: 0,
       createdAt: now,
       updatedAt: now,
@@ -114,13 +116,14 @@ export class Store {
     return run;
   }
 
-  updateRun(id: string, patch: { date: string; minutes: number; km: number | null; placeId: string }): void {
+  updateRun(id: string, patch: { date: string; minutes: number; km: number | null; placeId: string; note?: string }): void {
     const run = this.state.runs.find((r) => r.id === id && !r.deleted);
     if (!run) return;
     run.date = patch.date;
     run.minutes = Math.round(patch.minutes);
     run.km = patch.km;
     run.placeId = patch.placeId;
+    if (patch.note !== undefined) run.note = patch.note;
     run.updatedAt = nextStamp(run.updatedAt);
     this.dirty("runs", run.id);
     this.rememberDefaults(run);
@@ -213,6 +216,77 @@ export class Store {
   private rememberDefaults(run: Run): void {
     this.setSetting("last_place_id", run.placeId);
     this.setSetting("last_minutes", String(run.minutes));
+  }
+
+  /**
+   * The minutes and place a quick bank would use right now, or null when no place exists yet.
+   * Falls back to the most recent run when the stored defaults are missing (fresh device).
+   */
+  quickBankPreview(): { minutes: number; placeId: string } | null {
+    const placeMap = this.placeMap();
+    const runs = this.runs()
+      .slice()
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.createdAt - a.createdAt));
+    const lastRun = runs[0];
+    const storedPlace = this.setting("last_place_id", "");
+    const placeId = placeMap.has(storedPlace)
+      ? storedPlace
+      : lastRun && placeMap.has(lastRun.placeId)
+        ? lastRun.placeId
+        : (this.places()[0]?.id ?? "");
+    if (!placeId) return null;
+    const parsed = parseInt(this.setting("last_minutes", ""), 10);
+    const minutes =
+      Number.isFinite(parsed) && parsed >= 1 && parsed <= 1440 ? parsed : lastRun ? lastRun.minutes : 35;
+    return { minutes, placeId };
+  }
+
+  /** One-tap bank for a day: last minutes, last place, no distance. */
+  quickBank(date: string): Run | null {
+    const preview = this.quickBankPreview();
+    if (!preview) return null;
+    return this.addRun({ date, minutes: preview.minutes, km: null, placeId: preview.placeId, note: "" });
+  }
+
+  quickChips(): number[] {
+    return parseQuickChips(this.state.settings["quick_chips"]);
+  }
+
+  /**
+   * Merges rows from an imported export with last-write-wins per key, the same rule sync uses.
+   * Accepted rows are marked dirty so the next sync pushes them. Settings only fill keys that
+   * are missing locally.
+   */
+  importData(payload: Pick<ImportPayload, "runs" | "places" | "rain" | "settings">): { runs: number; places: number; rain: number; settings: number } {
+    const counts = { runs: 0, places: 0, rain: 0, settings: 0 };
+    const merge = <T extends { updatedAt: number }>(
+      table: "runs" | "places" | "rain",
+      target: T[],
+      incoming: T[],
+      keyOf: (row: T) => string,
+    ): void => {
+      for (const row of incoming) {
+        const key = keyOf(row);
+        const index = target.findIndex((current) => keyOf(current) === key);
+        if (index >= 0 && target[index].updatedAt > row.updatedAt) continue;
+        if (index >= 0) target[index] = row;
+        else target.push(row);
+        this.dirty(table, key);
+        counts[table] += 1;
+      }
+    };
+    merge("runs", this.state.runs, payload.runs, (r) => r.id);
+    merge("places", this.state.places, payload.places, (p) => p.id);
+    merge("rain", this.state.rain, payload.rain, (r) => r.date);
+    for (const setting of payload.settings) {
+      if (setting.key in this.state.settings) continue;
+      this.state.settings[setting.key] = setting.value;
+      this.state.settingStamps[setting.key] = nextStamp(0);
+      this.dirty("settings", setting.key);
+      counts.settings += 1;
+    }
+    this.emit();
+    return counts;
   }
 
   /** Replace the whole state (used after a sync response) and notify. */

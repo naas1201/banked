@@ -66,6 +66,9 @@ const ICONS: Record<string, Shape[]> = {
   dots: [{ c: [5, 12, 1.6] }, { c: [12, 12, 1.6] }, { c: [19, 12, 1.6] }],
   week: [{ c: [5, 12, 1.8] }, { c: [12, 12, 1.8] }, { c: [19, 12, 1.8] }],
   route: [{ c: [5, 18, 1.8] }, { c: [19, 6, 1.8] }, { d: "M7 17c6 0 4-8 10-8" }],
+  upload: [{ d: "M12 16V5" }, { d: "M8 8.5L12 4.5l4 4" }, { d: "M5 19h14" }],
+  lock: [{ d: "M6 11h12a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z" }, { d: "M9 11V8a3 3 0 0 1 6 0v3" }],
+  pencil: [{ d: "M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1z" }, { d: "M14 7l3 3" }],
 };
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -151,7 +154,7 @@ export function createRing(size: number, stroke: number, percent: number): RingH
   };
 }
 
-export type ToastOptions = { actionLabel?: string; onAction?: () => void; duration?: number; icon?: string };
+export type ToastOptions = { actionLabel?: string; onAction?: () => void; duration?: number; icon?: string; progress?: boolean };
 
 export function agoText(ts: number, now: number = Date.now()): string {
   const secs = Math.max(0, Math.round((now - ts) / 1000));
@@ -162,6 +165,17 @@ export function agoText(ts: number, now: number = Date.now()): string {
   const hours = Math.round(mins / 60);
   if (hours < 24) return `${hours}h ago`;
   return `${Math.round(hours / 24)}d ago`;
+}
+
+let actionToastUntil = 0;
+
+/** True while a toast with an action button (Undo) is still on screen. */
+export function toastActionActive(): boolean {
+  return Date.now() < actionToastUntil;
+}
+
+export function toastActionRemaining(): number {
+  return Math.max(0, actionToastUntil - Date.now());
 }
 
 export function toast(message: string, opts: ToastOptions = {}): void {
@@ -185,6 +199,13 @@ export function toast(message: string, opts: ToastOptions = {}): void {
       }, opts.actionLabel),
     );
   }
+  const duration = opts.duration ?? 2400;
+  if (opts.actionLabel && opts.onAction) actionToastUntil = Date.now() + duration;
+  if (!reducedMotion() && duration > 0 && (opts.progress ?? Boolean(opts.actionLabel))) {
+    const bar = h("i", { class: "toast-progress" });
+    bar.style.animationDuration = `${duration}ms`;
+    pill.appendChild(bar);
+  }
   host.appendChild(pill);
   if (!reducedMotion()) {
     pill.animate(
@@ -195,7 +216,6 @@ export function toast(message: string, opts: ToastOptions = {}): void {
       { duration: 300, easing: "cubic-bezier(.32,.72,0,1)" },
     );
   }
-  const duration = opts.duration ?? 2400;
   window.setTimeout(() => {
     if (!pill.isConnected) return;
     if (reducedMotion()) {

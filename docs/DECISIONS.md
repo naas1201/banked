@@ -131,3 +131,54 @@ to see what was weighed before changing the code.
 ## Deferred (not built, on purpose)
 - Swipe-between-tabs, push reminders, weekly digest email, CSV import of old watches.
 - Multi-device conflict resolution beyond LWW.
+
+## UX round 2 (2026-12-22, Q-approved ideas 1-7)
+- **Quick bank on the today card.** When a scheduled weekday has no run or rain check and a place
+  exists, the card offers `Bank N min` next to `Other time or distance` and `Rain check`. N and the
+  place come from `quickBankPreview()`: stored `last_minutes`/`last_place_id`, falling back to the
+  most recent run when those settings are missing (fresh device) and to 35 min + first place when
+  there are no runs at all; with no place the button is hidden and the sheet still asks for one.
+  Banking shows the usual ring animation, the badge check, and an Undo toast for 5 s that
+  soft-deletes the created run. `quickBank` writes km null and note empty.
+- **Smooth save/delete.** `draftSave` and `draftDelete` now run `closeOverlayAnimated` before
+  rerendering, so the sheet slides down instead of vanishing; delete keeps Undo (5 s) and restore
+  shows `Run restored`. Toasts with an action draw a countdown bar (`.toast-progress`) and set
+  `actionToastUntil`; `announceBadges` waits for that window to close so a badge toast can never
+  replace an Undo button.
+- **Notes on runs.** The `note` column always existed and synced; it now has a UI. Cap is
+  `LIMITS.noteLen = 60` (server and client), field `maxlength=60` with a live `n/60` counter that
+  turns accent at the cap; control characters are stripped and the text trimmed client-side before
+  save. A patch without a note keeps the stored note. The note shows on the today card and under
+  the place in Recent.
+- **Badge detail sheet.** Opened from a shelf medallion, a family card or the season card. Hero:
+  172 px progress ring (percent within the current tier, or count/150 for a season), big medallion
+  with a shine sweep and a tier chip, sparks when earned. Below: tier name, blurb, earned date,
+  Now / Next tier stats, bar, and the full tier ladder (earned date, next with remaining, locked
+  with a lock icon). Wording uses "tier" consistently. All entrance animations (coin pop, shine,
+  spark flight, staggered rows) collapse under `prefers-reduced-motion`; close via X, backdrop,
+  drag or the close action. No data change.
+- **Swipe.** One delegated pointer listener on `#app`: touch/pen only (mouse ignored), ignored
+  while an overlay is open or on inputs/calendar arrows/tab bar; horizontal after a 10 px move
+  with |dx| > 1.2|dy|, commit at 56 px with |dx| > 1.3|dy| and under 900 ms. The view follows the
+  finger (0.32 factor, clamped 64 px) and springs back on cancel. On a view it moves tabs
+  (Bank / Log / Badges); inside `.cal-card` on Log it changes month, clamped to the current month.
+  Committed swipes add a short slide-in class (`tab-in-left|right`, `cal-in-left|right`); `.view`
+  and `.cal-card` are `touch-action: pan-y` so vertical scroll is untouched; mouse clicks and tab
+  buttons keep the View Transition path.
+- **Quick chips.** Setting `quick_chips` holds four distinct whole minutes `1..1440` as `a,b,c,d`
+  (defaults 30,35,40,45). `parseQuickChips` rejects any malformed list back to the defaults and
+  sorts ascending; the run sheet reads chips from `store.quickChips()`. Settings shows four
+  full-width inputs that save on change; non-numeric/out-of-range and duplicates are refused with
+  a toast and the previous values are rendered back. The setting syncs like any other.
+- **JSON import.** `parseImport(text, today)` reads the shape `exportJson()` writes: arrays
+  `runs`/`places`/`rain` and `settings` as a key->value map (array of Setting rows also accepted).
+  Refuses non-JSON ("That file is not valid JSON."), anything without those keys ("That file is
+  not a Banked export.") and more than `IMPORT_MAX_ROWS = 20000` rows ("That file is too large to
+  import."); the UI also refuses files over `LIMITS.bodyBytes` (2 MB). Every row goes through the
+  same `cleanRun`/`cleanPlace`/`cleanRain(today)`/`cleanSetting` validators the Worker uses; bad
+  rows are skipped and counted. `Store.importData` merges per key last-write-wins with the same
+  rule sync uses (an equal `updatedAt` replaces), marks accepted rows dirty so the next sync
+  pushes them, and only fills settings keys that are missing locally. Settings shows Export /
+  Import side by side; the toast reports the counts and skipped rows.
+- **Bundle.** Round 2 build: app.js about 70.6 kB minified, styles.css about 39.7 kB (round 1 was
+  54.9 / 30.5); still zero runtime dependencies.

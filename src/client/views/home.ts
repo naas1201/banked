@@ -94,6 +94,7 @@ function todayCard(ctx: Ctx): HTMLElement {
             { class: "today-sub" },
             [place ? `${place.city}, ${place.country}` : "No place", run.km !== null ? `${run.km} km` : null].filter(Boolean).join(" · "),
           ),
+          runs.some((r) => r.note) ? h("div", { class: "today-note" }, runs.find((r) => r.note)!.note) : null,
         ),
         h(
           "button",
@@ -143,6 +144,7 @@ function todayCard(ctx: Ctx): HTMLElement {
     );
   }
 
+  const preview = ctx.store.quickBankPreview();
   return h(
     "section",
     { class: "card today" },
@@ -154,15 +156,46 @@ function todayCard(ctx: Ctx): HTMLElement {
         "div",
         {},
         h("div", { class: "today-main" }, "Nothing yet"),
-        h("div", { class: "today-sub" }, "Tap below after your jog."),
+        h(
+          "div",
+          { class: "today-sub" },
+          preview ? `One tap banks your last run: ${preview.minutes} min.` : "Tap below after your jog.",
+        ),
+      ),
+      preview
+        ? h(
+            "button",
+            {
+              type: "button",
+              class: "quick-bank",
+              "aria-label": `Bank ${preview.minutes} minutes now`,
+              onclick: () => ctx.actions.quickBankToday(),
+            },
+            icon("bolt", 15, 2.2),
+            `Bank ${preview.minutes} min`,
+          )
+        : null,
+    ),
+    h(
+      "div",
+      { class: "today-foot" },
+      h(
+        "button",
+        {
+          type: "button",
+          class: "ghost-btn small",
+          onclick: () => ctx.actions.openToday(),
+        },
+        "Other time or distance",
       ),
       h(
         "button",
         {
-          class: "ghost-btn",
+          type: "button",
+          class: "ghost-btn small",
           onclick: () => ctx.actions.toggleRainToday(),
         },
-        icon("drop", 15, 2),
+        icon("drop", 14, 2),
         " Rain check",
       ),
     ),
@@ -229,6 +262,7 @@ function recent(ctx: Ctx): HTMLElement {
           { class: "list-main" },
           h("div", { class: "list-title" }, relativeDayLabel(run.date, ctx.derived.today)),
           h("div", { class: "list-sub" }, place ? `${place.city}, ${place.country}` : "No place"),
+          run.note ? h("div", { class: "list-note" }, run.note) : null,
         ),
         h(
           "div",

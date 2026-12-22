@@ -4,8 +4,8 @@ import { addDays, dayLabel, relativeDayLabel, weekday } from "../../shared/dates
 import { placeUsage } from "../../shared/stats.ts";
 import { storageIsPersistent } from "../store.ts";
 import { medianPace } from "../../shared/stats.ts";
-
-const CHIPS = [30, 35, 40, 45];
+import { LIMITS } from "../../shared/validate.ts";
+import { renderBadgeSheet } from "./badges.ts";
 
 function patchDraftNumbers(root: HTMLElement, minutes: string): void {
   const save = root.querySelector<HTMLElement>("#save-run");
@@ -83,7 +83,7 @@ function runSheet(ctx: Ctx): HTMLElement {
   const chips = h(
     "div",
     { class: "chips" },
-    CHIPS.map((value) =>
+    ctx.store.quickChips().map((value) =>
       h(
         "button",
         {
@@ -100,6 +100,32 @@ function runSheet(ctx: Ctx): HTMLElement {
       ),
     ),
   );
+
+  const noteCount = h(
+    "span",
+    { class: `note-count${draft.note.length >= LIMITS.noteLen ? " is-full" : ""}` },
+    `${draft.note.length}/${LIMITS.noteLen}`,
+  );
+  const noteInput = h("input", {
+    id: "note",
+    type: "text",
+    class: "note-input",
+    placeholder: "Add a note (optional)",
+    maxlength: String(LIMITS.noteLen),
+    value: draft.note,
+    "aria-label": "Note",
+    autocomplete: "off",
+    enterkeyhint: "done",
+    oninput: (e: Event) => {
+      const el = e.target as HTMLInputElement;
+      const cleaned = el.value.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, LIMITS.noteLen);
+      if (cleaned !== el.value) el.value = cleaned;
+      draft.note = cleaned;
+      noteCount.textContent = `${cleaned.length}/${LIMITS.noteLen}`;
+      noteCount.classList.toggle("is-full", cleaned.length >= LIMITS.noteLen);
+    },
+  }) as HTMLInputElement;
+  const noteRow = h("div", { class: "note-row" }, icon("pencil", 16, 2), noteInput, noteCount);
 
   const kmRow = h(
     "button",
@@ -164,7 +190,7 @@ function runSheet(ctx: Ctx): HTMLElement {
     { class: "sheet-body" },
     stepper,
     chips,
-    h("div", { class: "sheet-rows" }, kmRow, kmField, placeRow, rainRow),
+    h("div", { class: "sheet-rows" }, kmRow, kmField, placeRow, noteRow, rainRow),
   );
 
   const save = h(
@@ -309,6 +335,53 @@ function settingsSheet(ctx: Ctx): HTMLElement {
     h("span", { class: `switch${estimateOn ? " on" : ""}` }),
   );
 
+  const chipValues = ctx.store.quickChips();
+  const chipCard = h(
+    "div",
+    { class: "set-card" },
+    h("div", { class: "eyebrow" }, "Quick chips"),
+    h(
+      "div",
+      { class: "set-row chip-set" },
+      h(
+        "div",
+        {},
+        h("div", { class: "set-label" }, "Run sheet presets"),
+        h("div", { class: "set-sub" }, "Four different minute values, 1 to 1440. Editing one keeps the list in order."),
+      ),
+      h(
+        "div",
+        { class: "chip-inputs" },
+        chipValues.map((value, index) =>
+          h("input", {
+            type: "text",
+            class: "chip-input",
+            inputmode: "numeric",
+            maxlength: "4",
+            value: String(value),
+            "aria-label": `Chip ${index + 1} minutes`,
+            autocomplete: "off",
+            onchange: (e: Event) => ctx.actions.setQuickChip(index, (e.target as HTMLInputElement).value),
+          }),
+        ),
+      ),
+    ),
+  );
+
+  const importInput = h("input", {
+    type: "file",
+    accept: "application/json,.json",
+    class: "file-input",
+    "aria-hidden": "true",
+    tabindex: "-1",
+    onchange: (e: Event) => {
+      const el = e.target as HTMLInputElement;
+      const file = el.files?.[0];
+      if (file) void ctx.actions.importFile(file);
+      el.value = "";
+    },
+  }) as HTMLInputElement;
+
   const placesCard = h("div", { class: "set-card" }, h("div", { class: "eyebrow" }, "Places"));
   for (const place of ctx.store.places()) {
     const count = usage.get(place.id)?.runs ?? 0;
@@ -378,6 +451,7 @@ function settingsSheet(ctx: Ctx): HTMLElement {
       h("button", { type: "button", class: "icon-btn", "aria-label": "Close settings", onclick: () => ctx.actions.closeSheet() }, icon("close", 20, 2)),
     ),
     h("div", { class: "set-card" }, goalRow, estimateRow),
+    chipCard,
     placesCard,
     syncCard,
     keyCard,
@@ -387,13 +461,19 @@ function settingsSheet(ctx: Ctx): HTMLElement {
     h(
       "div",
       { class: "sheet-actions" },
-      h("button", { type: "button", class: "secondary", onclick: () => ctx.actions.exportData() }, icon("download", 17, 2), "Export JSON"),
+      h("button", { type: "button", class: "secondary", onclick: () => ctx.actions.exportData() }, icon("download", 17, 2), "Export"),
+      h("button", { type: "button", class: "secondary", onclick: () => importInput.click() }, icon("upload", 17, 2), "Import"),
+    ),
+    h(
+      "div",
+      { class: "sheet-actions single" },
       h(
         "button",
         { type: "button", class: "danger-ghost", onclick: () => ctx.actions.eraseLocal() },
         ctx.ui.eraseArmed ? "Tap again to erase this phone's copy" : "Erase local data",
       ),
     ),
+    importInput,
   );
 }
 
@@ -403,6 +483,9 @@ export function renderSheets(ctx: Ctx): HTMLElement | null {
   else if (ctx.ui.draft) {
     sheets.push(runSheet(ctx));
     if (ctx.ui.placeOpen) sheets.push(placeSheet(ctx));
+  } else if (ctx.ui.badge) {
+    const badge = renderBadgeSheet(ctx);
+    if (badge) sheets.push(badge);
   }
   if (sheets.length === 0) return null;
   const overlay = h("div", { class: "overlay", id: "overlay" });

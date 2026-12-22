@@ -29,13 +29,23 @@ Banked makes that number the first-class record:
 
 - **Two-tap capture.** *I just ran* → a chip for `30 / 35 / 40 / 45` minutes (or a stepper) → *Bank*.
   The last place you ran is already selected.
+- **One-tap bank.** When nothing is logged yet, the today card offers `Bank 35 min` using your
+  last run's minutes and place. One tap, with an Undo toast if you mis-tap.
+- **Short notes.** One optional line per run (60 characters) for context, shown on the today card
+  and in the recent list.
+- **Badge details.** Tap any badge, family or season medal to see its progress ring, earned
+  dates, and the full tier ladder.
+- **Native gestures.** Swipe between Bank, Log and Badges; swipe the month grid on Log to change
+  month.
 - **Backfill.** Tap any empty day in the month grid to log a run you forgot, or edit the day
   after.
 - **Streaks that respect real life.** Scheduled days are Monday to Friday. A **rain check** on
   a weekday keeps the streak without counting as a run. Weekends are free: never missed, never
   break a streak, and a weekend run still counts in totals and badges.
 - **Weekly goal in minutes** (default 150, editable): a progress ring and a five-day ledger
-  for the week.
+  for the week. The four quick-minute chips on the run sheet are editable in Settings.
+- **Export and import.** Download your log as JSON, import one back later; rows are validated
+  with the same rules as the server and merged last-write-wins.
 - **Places, country by country.** Saved as country + city, resumed automatically, and collected
   as a long-running list.
 - **Badges that last years.** Career tiers that level up across years (runs, time banked,
@@ -205,8 +215,8 @@ docs/           screenshot, design decisions
 
 Deliberate for a single-owner app: last-write-wins on client clocks (one phone is assumed),
 rain checks cannot be placed in the future, no weekend scheduling, no pagination on pull, no
-push notifications, no social features. See [docs/DECISIONS.md](docs/DECISIONS.md) for the full
-list and the reasoning.
+push notifications, no social features. Notes are plain text capped at 60 characters. See
+[docs/DECISIONS.md](docs/DECISIONS.md) for the full list and the reasoning.
 
 ## License
 

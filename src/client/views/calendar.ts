@@ -85,7 +85,7 @@ export function renderCalendar(ctx: Ctx): HTMLElement {
         icon("right", 20, 2),
       ),
     ),
-    h("section", { class: "card cal-card" }, grid),
+    h("section", { class: `card cal-card${ctx.ui.monthDir ? ` cal-in-${ctx.ui.monthDir}` : ""}` }, grid),
     h(
       "div",
       { class: "cal-legend" },

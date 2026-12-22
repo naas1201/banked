@@ -9,8 +9,13 @@ export type Draft = {
   km: string;
   kmOpen: boolean;
   placeId: string;
+  note: string;
   runId: string | null;
 };
+
+export type BadgeTarget =
+  | { kind: "family"; key: string; threshold?: number }
+  | { kind: "season"; year: number };
 
 export type Anim = {
   weekMinutesFrom: number;
@@ -27,8 +32,11 @@ export type Ui = {
   placeOpen: boolean;
   placeNew: { country: string; city: string; error: string };
   settingsOpen: boolean;
+  badge: BadgeTarget | null;
   enter: boolean;
   anim: Anim | null;
+  tabDir: "left" | "right" | null;
+  monthDir: "left" | "right" | null;
   fresh: string[];
   eraseArmed: boolean;
   authError: string;
@@ -41,8 +49,10 @@ export type Actions = {
   openToday(): void;
   openSettings(): void;
   closeSheet(): void;
-  setTab(tab: Tab): void;
-  setMonth(key: string): void;
+  setTab(tab: Tab, dir?: "left" | "right"): void;
+  setMonth(key: string, dir?: "left" | "right"): void;
+  openBadge(target: BadgeTarget): void;
+  quickBankToday(): void;
   draftSetDate(date: string): void;
   draftSetKmOpen(open: boolean): void;
   draftSave(): void;
@@ -55,7 +65,9 @@ export type Actions = {
   placeRemove(id: string): void;
   toggleRainToday(): void;
   setGoal(next: number): void;
+  setQuickChip(index: number, raw: string): void;
   toggleEstimate(): void;
+  importFile(file: File): Promise<void>;
   syncNow(): void;
   exportData(): void;
   eraseLocal(): void;

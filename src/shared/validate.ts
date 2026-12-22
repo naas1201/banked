@@ -4,7 +4,7 @@ import { isValidDate } from "./dates.ts";
 
 export const LIMITS = {
   idLen: 64,
-  noteLen: 140,
+  noteLen: 60,
   nameLen: 60,
   reasonLen: 140,
   settingValueLen: 200,
