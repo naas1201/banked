@@ -99,17 +99,25 @@ function draftFromRun(date: string): Draft {
 }
 
 function announceBadges(): void {
-  const set = derive(store, todayKey()).badges;
-  const seen = new Set(loadSeenBadges());
-  const fresh = set.earnedIds.filter((id) => !seen.has(id));
-  if (fresh.length === 0) return;
-  ui.fresh = fresh;
-  saveSeenBadges([...seen, ...fresh]);
-  const label = fresh.length === 1 ? badgeTitle(fresh[0], set) : `${fresh.length} new badges`;
-  // never clobber an Undo toast: wait until the action window has closed
-  const show = (): void => toast(`Badge earned · ${label}`, { duration: 3200 });
+  const freshNow = (): { ids: string[]; label: string } | null => {
+    const set = derive(store, todayKey()).badges;
+    const seen = new Set(loadSeenBadges());
+    const ids = set.earnedIds.filter((id) => !seen.has(id));
+    if (ids.length === 0) return null;
+    return { ids, label: ids.length === 1 ? badgeTitle(ids[0], set) : `${ids.length} new badges` };
+  };
+  const first = freshNow();
+  if (!first) return;
+  ui.fresh = first.ids;
+  const show = (): void => {
+    // recompute: if the run was undone inside the Undo window the badge is no longer earned
+    const next = freshNow();
+    if (!next) return;
+    saveSeenBadges([...loadSeenBadges(), ...next.ids]);
+    toast(`Badge earned · ${next.label}`, { duration: 3200 });
+  };
   window.setTimeout(() => {
-    if (toastActionActive()) window.setTimeout(() => { if (!toastActionActive()) show(); }, toastActionRemaining() + 150);
+    if (toastActionActive()) window.setTimeout(() => { if (!toastActionActive()) show(); }, toastActionRemaining() + 250);
     else show();
   }, 950);
 }
@@ -277,6 +285,7 @@ const actions: Actions = {
       else store.addRun({ date: draft.date, minutes, km, placeId: draft.placeId, note });
       if (store.hasRain(draft.date)) store.setRain(draft.date, false);
     });
+    ui.draft = null; // a second tap on Save while the sheet slides out must not add a run twice
     const after = derive(store, todayKey());
     ui.anim = {
       weekMinutesFrom: before.week.minutes,
@@ -286,7 +295,6 @@ const actions: Actions = {
       delta: Math.max(0, after.week.minutes - before.week.minutes),
     };
     closeOverlayAnimated(() => {
-      ui.draft = null;
       ui.placeOpen = false;
       announceBadges();
       render();
@@ -298,8 +306,8 @@ const actions: Actions = {
     if (!draft?.runId) return;
     const id = draft.runId;
     mutate(() => store.deleteRun(id));
+    ui.draft = null;
     closeOverlayAnimated(() => {
-      ui.draft = null;
       ui.placeOpen = false;
       render();
       toast("Run deleted", {

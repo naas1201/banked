@@ -1219,6 +1219,7 @@ p {
   height: 44px;
   border-radius: 22px;
   background: var(--paper-2);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 9%, transparent);
   font-size: 15.5px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
@@ -1232,6 +1233,7 @@ p {
 .chip.active {
   background: var(--accent);
   color: var(--accent-ink);
+  box-shadow: none;
 }
 
 .sheet-rows {
@@ -1722,6 +1724,7 @@ p {
   *::before,
   *::after {
     animation-duration: 0.001ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
   }
@@ -1926,16 +1929,20 @@ p {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 42px;
+  height: 44px;
   padding: 0 16px;
-  border-radius: 21px;
-  background: var(--accent);
-  color: var(--accent-ink);
+  border-radius: 22px;
+  background: var(--accent-soft);
+  color: var(--ink);
   font-size: 14.5px;
   font-weight: 700;
   white-space: nowrap;
-  box-shadow: var(--shadow-strong);
-  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease;
+  box-shadow: inset 0 0 0 1px var(--accent-soft);
+  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s ease;
+}
+
+.quick-bank .ico {
+  color: var(--accent);
 }
 
 .quick-bank:active {
@@ -1951,10 +1958,10 @@ p {
 }
 
 .ghost-btn.small {
-  height: 34px;
-  padding: 0 12px;
-  border-radius: 17px;
-  font-size: 12.5px;
+  height: 40px;
+  padding: 0 13px;
+  border-radius: 20px;
+  font-size: 13px;
   gap: 4px;
 }
 
@@ -2084,6 +2091,10 @@ p {
   transition: border-color 0.2s ease;
 }
 
+.chip-input {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 9%, transparent);
+}
+
 .chip-input:focus {
   border-color: var(--accent);
 }
@@ -2188,6 +2199,7 @@ button.shelf-item {
 .badge-medal .ico {
   width: 46px;
   height: 46px;
+  filter: drop-shadow(0 2px 8px rgba(255, 106, 51, 0.35));
 }
 
 .badge-medal::after {
@@ -2206,12 +2218,14 @@ button.shelf-item {
 
 .badge-medal-tier {
   position: absolute;
-  bottom: -2px;
-  right: -4px;
-  min-width: 30px;
-  height: 26px;
+  bottom: -10px;
+  right: 50%;
+  transform: translateX(50%);
+  min-width: 26px;
+  height: 24px;
   padding: 0 7px;
-  border-radius: 13px;
+  border-radius: 12px;
+  box-shadow: 0 0 0 3px var(--card);
   background: var(--accent);
   color: var(--accent-ink);
   font-size: 12px;
@@ -2394,7 +2408,16 @@ button.shelf-item {
 }
 
 .tier-row.is-locked {
-  opacity: 0.62;
+  opacity: 1;
+}
+
+.tier-row.is-locked .tier-name {
+  color: var(--ink-2);
+}
+
+.tier-row.is-locked .tier-num,
+.tier-row.is-locked .tier-side {
+  opacity: 0.55;
 }
 
 .tier-num {

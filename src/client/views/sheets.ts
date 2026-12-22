@@ -330,7 +330,7 @@ function settingsSheet(ctx: Ctx): HTMLElement {
       "div",
       {},
       h("div", { class: "set-label" }, "Estimated km"),
-      h("div", { class: "set-sub" }, pace === null ? "Needs 3 runs with a distance. Never invented." : `Median pace ${pace.toFixed(1)} min/km, shown as ≈`),
+      h("div", { class: "set-sub" }, pace === null ? "Needs 3 runs with a distance. Never invented." : `Median pace ${pace.toFixed(1)} min/km. Estimates are marked ≈.`),
     ),
     h("span", { class: `switch${estimateOn ? " on" : ""}` }),
   );
@@ -347,7 +347,7 @@ function settingsSheet(ctx: Ctx): HTMLElement {
         "div",
         {},
         h("div", { class: "set-label" }, "Run sheet presets"),
-        h("div", { class: "set-sub" }, "Four different minute values, 1 to 1440. Editing one keeps the list in order."),
+        h("div", { class: "set-sub" }, "Four presets, 1 to 1440 min. Values re-sort on edit."),
       ),
       h(
         "div",

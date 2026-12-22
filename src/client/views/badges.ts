@@ -217,7 +217,7 @@ function heroOrbit(glyph: string, tier: string, percent: number, earned: boolean
     h(
       "div",
       { class: "badge-coin" },
-      h("div", { class: "badge-medal" }, icon(glyph, 44, 1.7)),
+      h("div", { class: "badge-medal" }, icon(glyph, 46, 2.2)),
       tier ? h("span", { class: "badge-medal-tier" }, tier) : null,
     ),
     earned ? h("div", { class: "sparks", "aria-hidden": "true" }, sparks(10)) : null,
@@ -249,7 +249,7 @@ function familySheet(ctx: Ctx, family: FamilyView, threshold?: number): HTMLElem
   const span = next ? next.threshold - prevThreshold : 1;
   const ratio = next ? Math.max(0, Math.min(1, (family.value - prevThreshold) / span)) : 1;
   const percent = Math.round(ratio * 100);
-  const medalTier = earned > 0 ? ROMAN[earned - 1] : "";
+  const medalTier = earned > 0 ? String(earned) : "";
   const kicker = selected
     ? `${family.title} · tier ${ROMAN[family.tiers.indexOf(selected)]}`
     : earned > 0

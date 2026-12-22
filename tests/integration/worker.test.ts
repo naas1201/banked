@@ -293,3 +293,13 @@ test("missing APP_TOKEN_HASH fails closed", async () => {
   const res2 = await call("/api/auth", { method: "POST", headers: { authorization: `Bearer ${UNLOCK}` } }, { ...env, APP_TOKEN_HASH: "nothex" });
   assert.equal(res2.status, 401);
 });
+
+test("a run note over 60 characters is rejected, 60 is accepted", async () => {
+  const headers = { authorization: `Bearer ${UNLOCK}` };
+  const base = { ...run1, id: "22222222-2222-4222-8222-222222222222", date: "2026-11-10" };
+  const bad = await call("/api/sync", { method: "POST", headers, body: syncBody({}, { runs: [{ ...base, note: "x".repeat(61) }] }) });
+  assert.equal(bad.status, 400);
+  assert.deepEqual(await bad.json(), { error: "invalid_body" });
+  const good = await call("/api/sync", { method: "POST", headers, body: syncBody({}, { runs: [{ ...base, note: "x".repeat(60) }] }) });
+  assert.equal(good.status, 200);
+});

@@ -4,6 +4,7 @@ import { placeId as placeIdFor, normalizePlaceName } from "../shared/places.ts";
 import { accountStart, buildDayIndex, computeStreak, liveRain, liveRuns, personalBests, placeUsage, totals, weekSummary, perfectWeeks } from "../shared/stats.ts";
 import { computeBadges } from "../shared/badges.ts";
 import { parseQuickChips } from "../shared/prefs.ts";
+import { LIMITS } from "../shared/validate.ts";
 import type { ImportPayload } from "../shared/import.ts";
 import { localDateOf, monthKey } from "../shared/dates.ts";
 
@@ -17,7 +18,8 @@ const IDB_KEY = "app-key";
 
 function nextStamp(prev: number): number {
   const now = Date.now();
-  return now > prev ? now : prev + 1;
+  if (now > prev) return Math.min(now, LIMITS.timeMax);
+  return prev < LIMITS.timeMax ? prev + 1 : LIMITS.timeMax;
 }
 
 export class Store {
@@ -92,8 +94,9 @@ export class Store {
   }
 
   goalMinutes(): number {
-    const n = parseInt(this.setting("goal_minutes", "150"), 10);
-    return Number.isFinite(n) && n >= 10 ? n : 150;
+    const raw = this.setting("goal_minutes", "150");
+    const n = parseInt(raw, 10);
+    return /^\d+$/.test(raw) && Number.isFinite(n) && n >= 60 && n <= 600 ? n : 150;
   }
 
   addRun(input: { date: string; minutes: number; km: number | null; placeId: string; note?: string }): Run {
@@ -235,9 +238,14 @@ export class Store {
         ? lastRun.placeId
         : (this.places()[0]?.id ?? "");
     if (!placeId) return null;
-    const parsed = parseInt(this.setting("last_minutes", ""), 10);
+    const raw = this.setting("last_minutes", "");
+    const parsed = parseInt(raw, 10);
     const minutes =
-      Number.isFinite(parsed) && parsed >= 1 && parsed <= 1440 ? parsed : lastRun ? lastRun.minutes : 35;
+      /^\d{1,4}$/.test(raw) && Number.isFinite(parsed) && parsed >= 1 && parsed <= 1440
+        ? parsed
+        : lastRun
+          ? lastRun.minutes
+          : 35;
     return { minutes, placeId };
   }
 
@@ -265,12 +273,20 @@ export class Store {
       incoming: T[],
       keyOf: (row: T) => string,
     ): void => {
+      const position = new Map<string, number>();
+      target.forEach((row, i) => position.set(keyOf(row), i));
       for (const row of incoming) {
         const key = keyOf(row);
-        const index = target.findIndex((current) => keyOf(current) === key);
-        if (index >= 0 && target[index].updatedAt > row.updatedAt) continue;
-        if (index >= 0) target[index] = row;
-        else target.push(row);
+        const index = position.get(key);
+        if (index !== undefined) {
+          const current = target[index];
+          if (current.updatedAt > row.updatedAt) continue;
+          if (JSON.stringify(current) === JSON.stringify(row)) continue;
+          target[index] = row;
+        } else {
+          position.set(key, target.length);
+          target.push(row);
+        }
         this.dirty(table, key);
         counts[table] += 1;
       }
@@ -281,7 +297,9 @@ export class Store {
     for (const setting of payload.settings) {
       if (setting.key in this.state.settings) continue;
       this.state.settings[setting.key] = setting.value;
-      this.state.settingStamps[setting.key] = nextStamp(0);
+      // an imported value is a guess from an old file: keep the stamp minimal so any real
+      // remote or local edit wins over it
+      this.state.settingStamps[setting.key] = 1;
       this.dirty("settings", setting.key);
       counts.settings += 1;
     }

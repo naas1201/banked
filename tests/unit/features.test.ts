@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_CHIPS, formatQuickChips, parseQuickChips } from "../../src/shared/prefs.ts";
 import { IMPORT_MAX_ROWS, parseImport } from "../../src/shared/import.ts";
-import { LIMITS, cleanRun } from "../../src/shared/validate.ts";
+import { LIMITS } from "../../src/shared/validate.ts";
+import { cleanRun } from "../../src/shared/validate.ts";
 import { emptyState } from "../../src/shared/types.ts";
 import type { Place, Run } from "../../src/shared/types.ts";
 import { Store } from "../../src/client/store.ts";
@@ -116,7 +117,7 @@ test("import parses a Banked export and skips bad rows", () => {
   const futureRain = { ...goodRain, date: "2026-12-23" };
   const exportFile = {
     exportedAt: "2026-12-22T00:00:00.000Z",
-    runs: [runFixture(), runFixture({ id: "bad-run", minutes: 0 })],
+    runs: [runFixture(), runFixture({ id: "bad-run", minutes: 0 }), runFixture({ id: "future-run", date: "2026-12-25" })],
     places: [P("p_1234abcd", "France", "Paris"), P("p_bad", "", "")],
     rain: [goodRain, futureRain],
     settings: { last_minutes: "40", "Bad Key": "x" },
@@ -130,7 +131,7 @@ test("import parses a Banked export and skips bad rows", () => {
   assert.equal(result.payload.settings.length, 1);
   assert.equal(result.payload.settings[0].key, "last_minutes");
   assert.equal(result.payload.settings[0].value, "40");
-  assert.equal(result.payload.skipped, 4);
+  assert.equal(result.payload.skipped, 5);
 });
 
 test("import rejects non-JSON, non-export and oversize files", () => {
@@ -148,10 +149,12 @@ test("import rejects non-JSON, non-export and oversize files", () => {
   assert.equal(oversized.ok, false);
   if (!oversized.ok) assert.equal(oversized.error, "That file is too large to import.");
 
-  const huge = JSON.stringify({ runs: Array.from({ length: IMPORT_MAX_ROWS + 1 }, () => ({})) });
-  const res = parseImport(huge, TODAY);
+  // one sync push carries at most 5000 runs and 8000 rows in total, so larger files are refused
+  const tooManyRuns = JSON.stringify({ runs: Array.from({ length: LIMITS.push.runs + 1 }, () => ({})) });
+  const res = parseImport(tooManyRuns, TODAY);
   assert.equal(res.ok, false);
   if (!res.ok) assert.equal(res.error, "That file is too large to import.");
+  assert.equal(IMPORT_MAX_ROWS, LIMITS.totalRows);
 
   const noRows = parseImport(JSON.stringify({ runs: [], places: [], rain: [], settings: {} }), TODAY);
   assert.equal(noRows.ok, true);
@@ -195,4 +198,18 @@ test("store import merges last-write-wins and marks accepted rows dirty", () => 
   assert.equal(store.state.settings["goal_minutes"], "150");
   assert.equal(store.state.settings["last_minutes"], "40");
   assert.ok(store.state.dirty.settings.includes("last_minutes"));
+  assert.equal(store.state.settingStamps["last_minutes"], 1);
+
+  // re-importing the same file changes nothing and reports nothing imported
+  const again = store.importData({
+    runs: [
+      { ...local, minutes: 99, updatedAt: 1000 },
+      { ...local, minutes: 31, updatedAt: 2000 },
+      { ...T("2026-12-21", 40, null, "p_1"), id: "r2", updatedAt: 3000, createdAt: 2500 },
+    ],
+    places: [place],
+    rain: [],
+    settings: [{ key: "last_minutes", value: "40", updatedAt: 1 }],
+  });
+  assert.deepEqual(again, { runs: 0, places: 0, rain: 0, settings: 0 });
 });

@@ -193,6 +193,7 @@ export function toast(message: string, opts: ToastOptions = {}): void {
       h("button", {
         class: "toast-action",
         onclick: () => {
+          actionToastUntil = 0;
           opts.onAction?.();
           pill.remove();
         },
@@ -201,6 +202,7 @@ export function toast(message: string, opts: ToastOptions = {}): void {
   }
   const duration = opts.duration ?? 2400;
   if (opts.actionLabel && opts.onAction) actionToastUntil = Date.now() + duration;
+  else actionToastUntil = 0;
   if (!reducedMotion() && duration > 0 && (opts.progress ?? Boolean(opts.actionLabel))) {
     const bar = h("i", { class: "toast-progress" });
     bar.style.animationDuration = `${duration}ms`;

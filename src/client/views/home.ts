@@ -159,7 +159,7 @@ function todayCard(ctx: Ctx): HTMLElement {
         h(
           "div",
           { class: "today-sub" },
-          preview ? `One tap banks your last run: ${preview.minutes} min.` : "Tap below after your jog.",
+          preview ? "One tap banks your last run." : "Tap below after your jog.",
         ),
       ),
       preview

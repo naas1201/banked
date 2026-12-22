@@ -1,8 +1,16 @@
 import type { Place, RainCheck, Run, Setting } from "./types.ts";
-import { cleanPlace, cleanRain, cleanRun, cleanSetting } from "./validate.ts";
+import { LIMITS, cleanPlace, cleanRain, cleanRun, cleanSetting } from "./validate.ts";
 
-/** Hard cap on rows read from one import file. */
-export const IMPORT_MAX_ROWS = 20000;
+/**
+ * A file is imported in full into the local store and every accepted row is pushed by the next
+ * sync, and one sync push carries at most LIMITS.push per table and LIMITS.totalRows in total.
+ * So an import is capped at exactly one push: anything bigger would sit dirty forever because
+ * the Worker refuses an oversized push.
+ */
+export const IMPORT_MAX_ROWS = LIMITS.totalRows;
+
+/** Imported rows dated in the future are refused (clock or hand-edited files). */
+const FUTURE_SKEW_MS = 86_400_000;
 
 export type ImportPayload = {
   runs: Run[];
@@ -60,25 +68,37 @@ export function parseImport(text: string, today: string): ImportResult {
   }
 
   const total = runsRaw.length + placesRaw.length + rainRaw.length + settingsRaw.length;
-  if (total > IMPORT_MAX_ROWS) return { ok: false, error: "That file is too large to import." };
+  if (
+    total > LIMITS.totalRows ||
+    runsRaw.length > LIMITS.push.runs ||
+    placesRaw.length > LIMITS.push.places ||
+    rainRaw.length > LIMITS.push.rain ||
+    settingsRaw.length > LIMITS.push.settings
+  ) {
+    return { ok: false, error: "That file is too large to import." };
+  }
+
+  const cutoff = Date.now() + FUTURE_SKEW_MS;
+  const plausible = (row: { createdAt: number; updatedAt: number }): boolean =>
+    row.createdAt <= cutoff && row.updatedAt <= cutoff;
 
   let skipped = 0;
   const runs: Run[] = [];
   for (const row of runsRaw) {
     const clean = cleanRun(row);
-    if (clean) runs.push(clean);
+    if (clean && clean.date <= today && plausible(clean)) runs.push(clean);
     else skipped += 1;
   }
   const places: Place[] = [];
   for (const row of placesRaw) {
     const clean = cleanPlace(row);
-    if (clean) places.push(clean);
+    if (clean && plausible(clean)) places.push(clean);
     else skipped += 1;
   }
   const rain: RainCheck[] = [];
   for (const row of rainRaw) {
     const clean = cleanRain(row, today);
-    if (clean) rain.push(clean);
+    if (clean && plausible(clean)) rain.push(clean);
     else skipped += 1;
   }
   const settings: Setting[] = [];

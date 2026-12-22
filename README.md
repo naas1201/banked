@@ -61,7 +61,7 @@ Banked makes that number the first-class record:
 
 | Layer | Choice | Why |
 | --- | --- | --- |
-| Client | Vanilla TypeScript + CSS, bundled by esbuild | Zero runtime dependencies, ~55 kB of JS |
+| Client | Vanilla TypeScript + CSS, bundled by esbuild | Zero runtime dependencies, about 70 kB of JS (the build prints exact sizes) |
 | Host | Cloudflare Worker with static assets | One origin serves the shell and the API |
 | Storage | Turso / libSQL via `@libsql/client/web` | Portable SQLite tables, one small database |
 | Sync | Push dirty rows, pull since a cursor, last-write-wins | Boring, idempotent, retry-safe |

@@ -37,8 +37,8 @@ to see what was weighed before changing the code.
 ## Stack
 - **Vanilla TypeScript + CSS, esbuild, no framework.** The whole UI is a handful of view modules of
   DOM helpers and one render function; a framework would add bytes and churn for nothing. The
-  bundle is about 55 kB of JS and 30 kB of CSS with zero runtime dependencies (the build prints the
-  exact sizes on every run).
+  bundle is about 71 kB of JS and 40 kB of CSS at round 2 (round 1 was 55 / 30) with zero runtime
+  dependencies; the build prints the exact sizes on every run.
 - **Cloudflare Worker + static assets** (`run_worker_first: ["/api/*"]`) serving the shell and the
   API from one origin. No Pages, no D1, no KV, no R2.
 - **Turso via `@libsql/client/web`**, the maintained libSQL client, talking to `/v2/pipeline`.
@@ -172,14 +172,28 @@ to see what was weighed before changing the code.
   a toast and the previous values are rendered back. The setting syncs like any other.
 - **JSON import.** `parseImport(text, today)` reads the shape `exportJson()` writes: arrays
   `runs`/`places`/`rain` and `settings` as a key->value map (array of Setting rows also accepted).
-  Refuses non-JSON ("That file is not valid JSON."), anything without those keys ("That file is
-  not a Banked export.") and more than `IMPORT_MAX_ROWS = 20000` rows ("That file is too large to
-  import."); `parseImport` refuses inputs over `IMPORT_MAX_CHARS = 2_000_000` characters and the
-  UI also refuses files over `LIMITS.bodyBytes` (2 MB). Every row goes through the
-  same `cleanRun`/`cleanPlace`/`cleanRain(today)`/`cleanSetting` validators the Worker uses; bad
-  rows are skipped and counted. `Store.importData` merges per key last-write-wins with the same
-  rule sync uses (an equal `updatedAt` replaces), marks accepted rows dirty so the next sync
-  pushes them, and only fills settings keys that are missing locally. Settings shows Export /
-  Import side by side; the toast reports the counts and skipped rows.
-- **Bundle.** Round 2 build: app.js about 70.6 kB minified, styles.css about 39.7 kB (round 1 was
+  Refuses non-JSON ("That file is not valid JSON."), a file with none of the keys
+  `runs`/`places`/`rain`/`settings` ("That file is not a Banked export."), inputs over
+  `IMPORT_MAX_CHARS = 2_000_000` characters, and files larger than one sync push ("That file is
+  too large to import."): at most `LIMITS.push` rows per table (5000 runs / 2000 places / 2000
+  rain / 500 settings) and `LIMITS.totalRows` (8000) in total, because every accepted row is
+  marked dirty and one push is capped at that size; the UI also refuses files over
+  `LIMITS.bodyBytes` (2 MB). Every row goes through the same
+  `cleanRun`/`cleanPlace`/`cleanRain(today)`/`cleanSetting` validators the Worker uses; runs dated
+  after today or rows whose timestamps are in the future (beyond one day of clock skew) are
+  skipped and counted like invalid rows. `Store.importData` merges per key last-write-wins with
+  the same rule sync uses (an equal `updatedAt` with different content replaces; an identical
+  row is a no-op), marks accepted rows dirty so the next sync pushes them, and only fills
+  settings keys that are missing locally with a minimal stamp of 1 so any real edit wins over
+  the imported value. Settings shows Export / Import side by side; the toast reports the counts
+  and skipped rows.
+- **Bundle.** Round 2 build: app.js about 71.1 kB minified, styles.css about 40.3 kB (round 1 was
   54.9 / 30.5); still zero runtime dependencies.
+- **Round 2 review fixes.** After the first jury round: import capped at one sync push (a larger
+  file could never be pushed and left the sync queue permanently rejected); runs dated after today
+  and rows with future timestamps skipped at import; imported settings stamp 1; `importData`
+  merges through a Map (linear, not quadratic) and skips identical rows; `goalMinutes` clamped to
+  60..600; `nextStamp` capped at `LIMITS.timeMax`; `last_minutes` parsed only when all digits; a
+  second tap on Save during the sheet close animation is ignored; the badge toast recomputes at
+  show time and is skipped if the run was undone, and a plain toast clears the action window;
+  reduced motion also zeroes animation delays.
