@@ -115,6 +115,7 @@ function announceBadges(): void {
   const show = (): void => {
     // recompute: if the run was undone inside the Undo window the badge is no longer earned
     const next = freshNow();
+    ui.fresh = [];
     if (!next) return;
     saveSeenBadges([...loadSeenBadges(), ...next]);
     ui.reveal = { ids: next, index: 0 };
@@ -626,7 +627,7 @@ function bindSwipes(): void {
 
   root.addEventListener("pointerdown", (e: PointerEvent) => {
     if (e.pointerType === "mouse" || !e.isPrimary) return;
-    if (document.querySelector(".overlay")) return;
+    if (document.querySelector(".overlay, .reveal")) return;
     const target = e.target as Element | null;
     if (target && target.closest("input, textarea, select, .cal-nav, .tabbar")) return;
     start = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId, inCal: !!target?.closest(".cal-card"), tab: ui.tab };

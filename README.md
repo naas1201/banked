@@ -47,8 +47,8 @@ Banked makes that number the first-class record:
   paper page grouped by country; repeated years of running in one city fill its page. Stamps
   are keyed so a future per-city jogging site becomes the same city stamp with the site
   underneath.
-- **Yearbook card.** Every year with runs gets a card (minutes, km, places, countries, best
-  day); export it as a 1080×1350 PNG poster.
+- **Yearbook card.** Every year with runs gets a card (minutes, km, cities, countries, best
+  month); export it as a 1080×1350 PNG poster.
 - **Native gestures.** Swipe between Bank, Log and Badges; swipe the month grid on Log to change
   month.
 - **Backfill.** Tap any empty day in the month grid to log a run you forgot, or edit the day
@@ -63,9 +63,9 @@ Banked makes that number the first-class record:
 - **Places, country by country.** Saved as country + city, resumed automatically, and collected
   as a long-running list.
 - **Badges that last years.** Eleven career families that level up across years (runs, time
-  banked, measured km, perfect weeks, places, countries, streaks, comebacks, rain checks,
-  weekend runs, big days) plus one season medallion per calendar year in which you bank 150
-  runs.
+  banked, measured km, perfect weeks, countries, streaks, comebacks, rain checks, weekend
+  runs, longest runs, big days) plus one season medallion per calendar year in which you bank
+  150 runs.
 - **Works with bad signal.** Everything is saved on the phone first and synced when the
   network returns. The access key never expires.
 - **Installs like an app.** Add to Home Screen on iOS Safari; runs offline from a versioned

@@ -355,8 +355,9 @@ export type BadgeInfo = {
 /** Resolve a family tier id ("runs:25") or a season id ("season:2026"). */
 export function badgeById(id: string, set: BadgeSet): BadgeInfo | null {
   if (id.startsWith("season:")) {
-    const year = parseInt(id.slice(7), 10);
-    if (!Number.isFinite(year)) return null;
+    const raw = id.slice(7);
+    if (!/^\d{4}$/.test(raw)) return null;
+    const year = parseInt(raw, 10);
     const season = set.seasons.find((s) => s.year === year);
     const earnedDate = season?.earnedDate ?? null;
     return { id, title: `Season ${year}`, familyTitle: "Season medal", glyph: "star", tierLabel: String(year % 100), tierIndex: -1, material: 0, earned: earnedDate !== null, earnedDate, crown: false, year };
@@ -382,10 +383,3 @@ export function badgeById(id: string, set: BadgeSet): BadgeInfo | null {
   };
 }
 
-export function badgeTitle(id: string, set: BadgeSet): string {
-  if (id.startsWith("season:")) return set.seasons.find((s) => s.id === id)?.title ?? "Season";
-  const [key, threshold] = id.split(":");
-  const family = set.families.find((f) => f.key === key);
-  const tier = family?.tiers.find((t) => String(t.threshold) === threshold);
-  return tier?.title ?? "Badge";
-}

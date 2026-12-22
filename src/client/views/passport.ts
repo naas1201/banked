@@ -14,9 +14,11 @@ function stampHash(key: string): number {
   return hash;
 }
 
-/** Deterministic tilt in degrees, -9..9. */
+/** Deterministic tilt in degrees: +-4..8, never upright. */
 export function stampRotation(key: string): number {
-  return (stampHash(key) % 19) - 9;
+  const hash = stampHash(key);
+  const magnitude = 4 + ((hash >>> 1) % 5);
+  return (hash & 1) === 0 ? -magnitude : magnitude;
 }
 
 export function stampInk(key: string): string {
@@ -24,7 +26,7 @@ export function stampInk(key: string): string {
 }
 
 function stampDate(date: string): string {
-  return `${MONTH_SHORT[parseInt(date.slice(5, 7), 10) - 1]} ${date.slice(2, 4)}`;
+  return `${MONTH_SHORT[parseInt(date.slice(5, 7), 10) - 1]} ’${date.slice(2, 4)}`;
 }
 
 function stampEl(stamp: PassportStamp): HTMLElement {

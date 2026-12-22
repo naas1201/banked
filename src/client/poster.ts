@@ -97,19 +97,19 @@ export function yearbookPoster(entry: YearbookEntry): Promise<Blob | null> {
   g.strokeStyle = LINE;
   g.lineWidth = 2;
   g.beginPath();
-  g.moveTo(96, 1110);
-  g.lineTo(W - 96, 1110);
+  g.moveTo(96, 1086);
+  g.lineTo(W - 96, 1086);
   g.stroke();
   const best = entry.bestMonth ? monthName(entry.bestMonth) : "none yet";
   g.fillStyle = PAPER;
   g.font = `700 34px ${FONT}`;
-  g.fillText(`Best month: ${best}${entry.bestMonth ? ` · ${formatDuration(entry.bestMonthMinutes)}` : ""}`, 96, 1178);
+  g.fillText(`Best month: ${best}${entry.bestMonth ? ` · ${formatDuration(entry.bestMonthMinutes)}` : ""}`, 96, 1154);
   g.fillStyle = entry.seasonEarned ? ACCENT : MUTED;
   g.font = `700 28px ${FONT}`;
-  g.fillText(entry.seasonEarned ? "Season medal earned" : "Season medal in progress", 96, 1232);
+  g.fillText(entry.seasonEarned ? "Season medal earned" : "Season medal in progress", 96, 1208);
   g.fillStyle = MUTED;
   g.font = `600 24px ${FONT}`;
-  g.fillText("Time first. Minutes never lie.", 96, 1288);
+  g.fillText("Time first. Minutes never lie.", 96, 1264);
 
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png"));
 }

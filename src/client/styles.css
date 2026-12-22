@@ -2535,8 +2535,8 @@ button.shelf-item {
 .badge-medal[class*="mat-"],
 .reveal-coin[class*="mat-"] {
   color: var(--m-ink);
-  border-color: color-mix(in srgb, var(--m-ink) 48%, transparent);
-  background: radial-gradient(circle at 32% 26%, color-mix(in srgb, var(--m-ink) 28%, transparent), color-mix(in srgb, var(--m-ink) 9%, var(--card)));
+  border-color: color-mix(in srgb, var(--m-ink) 58%, transparent);
+  background: radial-gradient(circle at 32% 26%, color-mix(in srgb, var(--m-ink) 42%, var(--card)), color-mix(in srgb, var(--m-ink) 14%, var(--card)) 62%, var(--card));
 }
 
 .medal-tier,
@@ -3022,6 +3022,16 @@ button.shelf-item {
   line-height: 1;
 }
 
+.yb-hero-year::after {
+  content: "";
+  display: block;
+  width: 32px;
+  height: 3px;
+  margin: 8px auto 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
 .yb-hero-total {
   font-size: 30px;
   font-weight: 740;
@@ -3192,9 +3202,26 @@ button.shelf-item {
   width: 148px;
   height: 148px;
   border-radius: 50%;
+  border: 2px solid var(--line);
   display: grid;
   place-items: center;
   overflow: hidden;
+  box-shadow: 0 24px 60px -22px color-mix(in srgb, var(--m-ink, var(--accent)) 70%, transparent), inset 0 2px 0 rgba(255, 255, 255, 0.22), inset 0 -12px 24px rgba(0, 0, 0, 0.25);
+  animation: reveal-flip 0.95s cubic-bezier(0.22, 1.28, 0.36, 1) both;
+}
+
+@keyframes reveal-flip {
+  0% {
+    opacity: 0;
+    transform: perspective(700px) rotateY(540deg) scale(0.4);
+  }
+  55% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(700px) rotateY(0deg) scale(1);
+  }
 }
 
 .reveal-coin .ico {

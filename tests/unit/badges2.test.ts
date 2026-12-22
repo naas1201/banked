@@ -110,6 +110,7 @@ test("badgeById resolves a family tier and a season", () => {
   assert.equal(season.earned, true);
   assert.equal(badgeById("nope:1", set), null);
   assert.equal(badgeById("runs:999", set), null);
+  assert.equal(badgeById("season:2026x", set), null);
 });
 
 test("passport groups cities by country with runs, minutes, km and dates", () => {
