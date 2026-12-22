@@ -1,0 +1,133 @@
+# Decisions
+
+Design choices and the trade-offs behind them. If you disagree with one, this is the place
+to see what was weighed before changing the code.
+
+## Product shape
+- **Minutes are the canonical record.** Distance is a nullable column, never inferred. The pace
+  estimate (`medianPace`, needs 3 measured runs) exists only behind the "Estimated km" toggle,
+  defaults to off, is labelled `≈`, and is never added into measured km.
+- **Scheduled days are Monday to Friday, fixed.** Weekends are free days: never counted as missed,
+  never break a streak, and a weekend run still counts in totals, personal bests and badges. The
+  week ring and the weekly goal sum the five scheduled weekdays only.
+- **Rain check** = a per-weekday excuse that keeps the streak without counting as a run. Allowed on
+  any weekday up to and including today (retroactive), refused on Sat/Sun and refused beyond the
+  current calendar date in the app's fixed time zone (`Asia/Manila`). That bound is enforced in the
+  Worker, not only hidden in the UI: `cleanRain(raw, today)` rejects a later date,
+  `cleanSyncRequest` threads it through, and `index.ts` derives today with
+  `dateInZone(now, "Asia/Manila")`. Travelling west only moves a local date behind that bound, so
+  a legitimate "today" is never refused. A rain check does not inflate the weekly goal, which
+  counts minutes.
+- **Streak** counts consecutive *kept* scheduled days (run or rain check). Today is open: an empty
+  today neither breaks nor extends the streak until a run or rain check is logged.
+- **Perfect week** = five Mon-Fri days kept, awarded once the Friday has arrived.
+- **Seasons** = a calendar year with 150 runs, dated on the crossing run, one medallion per year,
+  never expires (a run deleted later stops counting toward the season). This is the multi-year
+  shelf; career families tier up across years.
+- **Place = country + city**, id = `p_` + FNV-1a of `country|city` lowercased, so two devices can
+  never create the same place twice. The last place used is the default for the next run. Places
+  with zero runs can be removed; places with runs are append-only history.
+- **"I just ran" opens today's run for editing when one exists** rather than silently creating a
+  duplicate. The sheet header shows the day, the button reads "Save changes".
+- **Date arrows change which day the sheet edits**: pointing at a day with a run loads that run,
+  pointing at an empty day logs there while keeping the typed minutes/km/place.
+- No time-of-day analytics, no GPS, no notifications, no cron, no social: runs happen at random
+  hours and extras were deliberately left out.
+
+## Stack
+- **Vanilla TypeScript + CSS, esbuild, no framework.** The whole UI is a handful of view modules of
+  DOM helpers and one render function; a framework would add bytes and churn for nothing. The
+  bundle is about 55 kB of JS and 30 kB of CSS with zero runtime dependencies (the build prints the
+  exact sizes on every run).
+- **Cloudflare Worker + static assets** (`run_worker_first: ["/api/*"]`) serving the shell and the
+  API from one origin. No Pages, no D1, no KV, no R2.
+- **Turso via `@libsql/client/web`**, the maintained libSQL client, talking to `/v2/pipeline`.
+  Chosen for portable plain SQLite tables and a free tier that fits one owner: 1 database, 4 small
+  tables; lock-in is libSQL wire only. Cost: free tier.
+- **Local-first cache in `localStorage`** keyed `banked.state.v1` (one JSON blob). Rationale: single
+  user, under a few thousand runs (well under 1 MB), synchronous writes, and the server is the
+  durable copy. IndexedDB would cost an async wrapper and transaction code for no benefit for the
+  run-state blob at this size; it is used only for the tiny auth-key mirror. Trade-off recorded:
+  browsers can evict localStorage under storage pressure; the data is on Turso and one "Export
+  JSON" button exists.
+- **Auth: one long bearer key the owner pastes once.** Server stores only `APP_TOKEN_HASH`
+  (SHA-256 hex) as a Worker secret and compares in constant time. No signup, no cookies, no
+  sessions, no CORS headers (cross-origin reads are refused by the browser). Failed attempts are
+  throttled per IP inside the isolate; a successful auth clears that address's failure count, and
+  the map is capped at about 5000 entries. Changing the key = `wrangler secret put APP_TOKEN_HASH`
+  with the new SHA-256, then the settings sheet shows "Key rejected. Enter the new key." and the
+  "Enter new key" button swaps the key on the phone while keeping the local runs and any queued
+  changes (only the double-confirmed "Erase local data" wipes them).
+- **Sync: push-dirty / pull-since with per-table cursors and last-write-wins per row.** No
+  pagination: a push carries at most 5000 runs / 2000 places / 2000 rain checks / 500 settings and at
+  most 8000 rows across the four tables; a pull returns every row newer than the cursor in one
+  response. For one owner that is a few thousand rows; a cursor loop would be dead code at this
+  size, so the contract does not claim one. `updatedAt` is the client's `Date.now()`; a newer local
+  row is never overwritten by an older incoming one, and soft-delete tombstones (`deleted = 1`)
+  propagate deletions. Known limit: single-device clocks (two devices with skewed clocks could
+  resolve a conflict to the older write). Deliberate: the app assumes one phone.
+- **Service worker**: network-first for the shell (`/`, `app.js`, `styles.css`) so a deploy is live
+  on the next launch, cache fallback when offline; cache-first + background refresh for icons and
+  manifest; `/api/*` never touched. Version is the build hash, old caches are deleted on activate.
+- **Layout is Mon-Fri only** in the calendar grid; weekend runs appear as a "Weekend extras" line.
+- **Dark mode** follows `prefers-color-scheme` with the same tokens; no in-app theme switch.
+- **Icons drawn programmatically** (`scripts/make-icons.py`, PIL): paper tile, orange 288° arc,
+  ink centre dot, 70 % mark, 54 % maskable, RGB without alpha, root `apple-touch-icon.png` copy.
+- **No em dash anywhere in UI copy**; no webfonts (SF Pro native stack renders offline).
+
+## Security
+- Every route that reads or writes data requires `Authorization: Bearer <access key>`; unknown `/api`
+  paths answer 404 and wrong verbs 405 before any auth check, and `/api/health` answers GET and HEAD
+  without a key. A missing or malformed `APP_TOKEN_HASH` fails closed; missing bearer, wrong scheme,
+  short token, or a key equal to the stored hash all answer 401 (covered by the integration test),
+  and 30 failures from one address within five minutes answer 429 for that address; the owner's own
+  key is still accepted while locked out (an attacker cannot present it) and clears the count.
+- `cleanSyncRequest` validates every field (id charset and length, real calendar dates, weekday-only
+  rain checks, integer minutes 1..1440, km null or 0..200 rounded to 2dp, note/reason/name length
+  caps, control characters rejected, setting key pattern, timestamps bounded to year 2100, bounded
+  array sizes, bounded cursors, body cap 2 MB). Unknown fields are dropped, not stored.
+- SQL is parameterized only (`@libsql/client` args); no string-built SQL. The schema repeats the
+  checks also live in `0001_init.sql` for the bounds the schema can express: a date digit glob,
+  minutes 1..1440, km 0..200 and deleted 0/1, so a validator bug on those fields is still refused by
+  the database. Id charset, name/note lengths, the real-calendar-date check and the rain-check
+  weekday rule exist in the validator only.
+- The Worker gets a database-scoped Turso token; the Turso platform token is never placed in the
+  repo or the Worker.
+- `robots.txt` disallows all; the head sets `noindex, nofollow`.
+
+## Durability and a bad mobile signal
+- **The app key never expires.** The Worker stores only its SHA-256, so there is no server-side
+  session or expiry to renew. The phone keeps the key in `localStorage` and mirrors it into
+  IndexedDB (`banked` / `kv` / `app-key`); `recoverAuthKey()` restores it on boot if localStorage
+  was cleared, and `navigator.storage.persist()` is requested on unlock and on every boot with a
+  key, so the browser stops evicting the origin. Settings states it plainly: "Key never expires".
+- **A request cannot hang forever.** `withDeadline` in api.ts keeps one abort timer armed until
+  the response body has been consumed (headers and body share the 12s deadline), so a stalled body
+  cannot leave the sync engine stuck in flight. `checkKey` cancels the body it does not need.
+- **Retries while changes wait.** 2s, 4s, 8s, 16s, 32s, then every 60s (`backoffMs`), scheduled
+  only while the app is visible or when an `online` / `visibilitychange` trigger fires; a pull
+  with nothing queued stops after five tries. Retries are scheduled only while the page is visible
+  (an `online` event, a `visibilitychange` resume or the next change restarts them). A permanent
+  refusal (any 4xx except 401, 408 and 429) is not retried at all and reads as `rejected`; the next
+  change, tap of "Sync now" or app resume triggers a fresh attempt.
+  Retries are safe because every row is an idempotent upsert keyed by id/date with last-write-wins
+  on `updated_at`.
+- **Erase wins over an in-flight sync.** `eraseLocal` bumps the sync engine's epoch first
+  (`SyncEngine.reset()`), so a response that lands afterwards is dropped instead of being written
+  back, then awaits `clearAuthKeyAndVault()` (IndexedDB mirror deleted first, then the localStorage
+  key) and only renders afterwards, so the unlock form is what the screen shows. Vault connections
+  are closed after every operation.
+- **The user is told where the data is.** Home carries a save state line: saving with the pending
+  count, saved with an age, saved on this phone while offline (syncs when signal returns), saved on
+  this phone but not synced yet after a failed exchange, or key rejected. The save toast shows an
+  animated check.
+
+## Motion
+- One spring curve (`cubic-bezier(.34,1.56,.64,1)`) for button release at 0.3s, snap press at
+  0.07s; chips pop when selected; the active tab icon pops; the ring glows for a second after a
+  save; the hero number counts up and a `+N min` chip flies from the dock into the ring; a new
+  medal scales in. Everything collapses to nothing under `prefers-reduced-motion`.
+
+## Deferred (not built, on purpose)
+- Swipe-between-tabs, push reminders, weekly digest email, CSV import of old watches.
+- Multi-device conflict resolution beyond LWW.

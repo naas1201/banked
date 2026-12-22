@@ -1,71 +1,214 @@
 # Banked
 
-Time-first jogging PWA: one tap logs the minutes you ran, km is optional, a weekday streak
-survives a rain check, countries collect over time, badges stack for years.
+**A time-first jogging log for the days you don't wear a watch.**
 
-- `src/shared/` pure logic (dates, streak, totals, badges, sync merge, validation), also imported by
-  the Worker and by `node --test`.
-- `src/client/` the PWA: vanilla TS, one render function, service worker, tokens-based CSS.
-- `src/worker/` `/api/auth`, `/api/sync`, `/api/health` on Turso via `@libsql/client/web`.
-- `migrations/0001_init.sql` runs, places, rain_checks, settings.
+Minutes are the record. Distance is an optional extra, never inferred. One tap logs the run,
+one tap excuses a rainy weekday without breaking your streak, and the countries you have run
+in stack up over the years.
 
-## Commands
+![Banked on a phone: weekly ring, calendar log, badges](docs/screenshot.png)
+
+Banked is a self-hosted progressive web app: a vanilla TypeScript client, a Cloudflare Worker
+in front of it, and a Turso (libSQL) database that belongs to you. No accounts, no signup,
+no analytics, no third-party requests. One long access key, entered once.
+
+## Why time first
+
+Most running logs assume you have GPS, a watch and a healthy battery. If you jog 30 to 45
+minutes on weekday mornings at random times, the only number you always have is **time**.
+
+Banked makes that number the first-class record:
+
+- **Minutes are canonical.** `35 min` is a complete run.
+- **Kilometres are optional.** Add them on watch days; the run counts the same without them.
+- **Nothing is invented.** There is no estimated distance mixed into measured kilometres. An
+  optional `≈` estimate only unlocks after three measured runs and is shown separately, never
+  added to the total you measured.
+
+## What it does
+
+- **Two-tap capture.** *I just ran* → a chip for `30 / 35 / 40 / 45` minutes (or a stepper) → *Bank*.
+  The last place you ran is already selected.
+- **Backfill.** Tap any empty day in the month grid to log a run you forgot, or edit the day
+  after.
+- **Streaks that respect real life.** Scheduled days are Monday to Friday. A **rain check** on
+  a weekday keeps the streak without counting as a run. Weekends are free: never missed, never
+  break a streak, and a weekend run still counts in totals and badges.
+- **Weekly goal in minutes** (default 150, editable): a progress ring and a five-day ledger
+  for the week.
+- **Places, country by country.** Saved as country + city, resumed automatically, and collected
+  as a long-running list.
+- **Badges that last years.** Career tiers that level up across years (runs, time banked,
+  measured km, perfect weeks, places) plus one season medallion per calendar year in which you
+  bank 150 runs.
+- **Works with bad signal.** Everything is saved on the phone first and synced when the
+  network returns. The access key never expires.
+- **Installs like an app.** Add to Home Screen on iOS Safari; runs offline from a versioned
+  service worker.
+- **Dark and light** follow the system theme; motion respects `prefers-reduced-motion`.
+
+## Stack
+
+| Layer | Choice | Why |
+| --- | --- | --- |
+| Client | Vanilla TypeScript + CSS, bundled by esbuild | Zero runtime dependencies, ~55 kB of JS |
+| Host | Cloudflare Worker with static assets | One origin serves the shell and the API |
+| Storage | Turso / libSQL via `@libsql/client/web` | Portable SQLite tables, one small database |
+| Sync | Push dirty rows, pull since a cursor, last-write-wins | Boring, idempotent, retry-safe |
+| Tests | `node --test` unit + integration against a real local `turso dev` | No mocks of the database |
+
+Design decisions and their trade-offs are written down in [docs/DECISIONS.md](docs/DECISIONS.md).
+
+## Run it locally
+
+Requirements: Node.js 22.18 or newer (the TypeScript sources run directly), the
+[Turso CLI](https://docs.turso.tech/cli/introduction) for a local libSQL server, and Wrangler
+(installed with the project's dev dependencies).
 
 ```bash
 npm install
-npm run typecheck          # tsc --noEmit
-npm test                   # unit suite (node:test on .ts)
-npm run test:integration   # spawns turso dev (local sqld), drives the real Worker fetch handler
-npm run build              # dist/: app.js, styles.css, icons, sw.js (versioned)
-npm run migrate            # applies migrations/*.sql to TURSO_URL with TURSO_TOKEN
-npm run deploy:preview     # wrangler versions upload
-npm run deploy             # wrangler deploy
+npm run build
 ```
 
-Local run needs `sqld` (libsql server) and a `.dev.vars` with `TURSO_URL`, `TURSO_TOKEN`,
-`APP_TOKEN_HASH` (gitignored). Create it first; the hash is the sha256 of the key you will paste:
+Create the local database and a dev vars file with one access key:
 
 ```bash
 printf 'TURSO_URL=http://127.0.0.1:8097\nTURSO_TOKEN=local\nAPP_TOKEN_HASH=%s\n' \
   "$(printf '%s' 'local-test-key-0001' | sha256sum | cut -d' ' -f1)" > .dev.vars
 ```
 
+Start the database in one terminal, then the app in another:
 
 ```bash
-npm run build
-sqld --no-welcome --http-listen-addr 127.0.0.1:8097 -d /tmp/banked/db.sqld
-TURSO_URL=http://127.0.0.1:8097 TURSO_TOKEN=local npm run migrate   # needed before the first sync
-node -e "console.log(require('crypto').createHash('sha256').update(process.argv[1]).digest('hex'))" "<app key>"
-wrangler dev --port 8787 --ip 127.0.0.1
+# terminal 1
+turso dev --db-file /tmp/banked.db --http-listen-addr 127.0.0.1:8097
+
+# terminal 2
+TURSO_URL=http://127.0.0.1:8097 TURSO_TOKEN=local npm run migrate
+npm run dev
 ```
 
-## iPhone install
+Open <http://127.0.0.1:8787> and paste `local-test-key-0001` as the access key.
 
-1. Open the URL in Safari, paste the app key once (it stays in localStorage).
-2. Share -> Add to Home Screen.
-3. The icon is a snapshot: delete and re-add it if the mark ever changes.
+## Deploy your own
 
-## Deploy checklist
+You need a Cloudflare account, a Turso database, and one long random access key
+(16 characters or more; `openssl rand -base64 32` is a good source).
 
 ```bash
 wrangler secret put TURSO_URL      # https://<db>-<org>.<region>.turso.io
 wrangler secret put TURSO_TOKEN    # database-scoped token
-wrangler secret put APP_TOKEN_HASH # sha256 of the key the owner pastes
-npm run build && npm run deploy
+wrangler secret put APP_TOKEN_HASH # lowercase sha256 hex of the access key
+TURSO_URL=... TURSO_TOKEN=... npm run migrate
+npm run deploy
 ```
 
-Rollback: `npx wrangler rollback` restores the previous uploaded version; the migration is additive
-only (create table if not exists), so no schema rollback is needed. A production deploy is the
-owner's call, not part of a routine change.
+The Worker stores only the SHA-256 of the key and compares in constant time. Rotating the key
+is `wrangler secret put APP_TOKEN_HASH` with a new hash; the app then shows *Enter new key* and
+swaps the key while keeping the runs already on the phone.
 
-Smoke:
+Rollback: `npx wrangler rollback` restores the previous uploaded version; migrations are
+additive (`create table if not exists`), so no schema rollback is needed.
+
+### Configuration
+
+| Variable | Where | Purpose |
+| --- | --- | --- |
+| `TURSO_URL` | Worker secret | libSQL endpoint, `libsql://...` or `http://127.0.0.1:<port>` locally |
+| `TURSO_TOKEN` | Worker secret | Database token (local `turso dev` accepts any value) |
+| `APP_TOKEN_HASH` | Worker secret | Lowercase SHA-256 hex of the bearer key the phone sends |
+
+No secret is ever bundled into the client; the Worker reads them from its environment only.
+
+## API
+
+All data routes require `Authorization: Bearer <access key>`. JSON in, JSON out, `no-store`.
+
+| Route | Method | Behaviour |
+| --- | --- | --- |
+| `/api/health` | `GET`, `HEAD` | `200 {"ok":true,"app":"banked","time":...}` without a key |
+| `/api/auth` | `POST` | Validates the key, `200 {"ok":true}` or `401` |
+| `/api/sync` | `POST` | Push changes, pull rows newer than `since` |
+
+`POST /api/sync` body:
+
+```json
+{
+  "since": { "runs": 0, "places": 0, "rain": 0, "settings": 0 },
+  "changes": {
+    "runs": [],
+    "places": [],
+    "rain": [],
+    "settings": []
+  }
+}
+```
+
+Response: `{ "serverTime": <ms>, "since": { ... }, "changes": { "runs": [...], "places": [...], "rain": [...], "settings": [...] } }`.
+
+- Every row carries `updatedAt` (client clock, milliseconds) and a soft-delete flag
+  (`deleted: 0 | 1`). Conflicts resolve last-write-wins per row; a newer local row is never
+  overwritten by an older incoming one.
+- Rain checks are weekday-only dates (`YYYY-MM-DD`) and may not be later than the current date
+  in the app's time zone (`Asia/Manila`), enforced server-side.
+- Unknown fields are dropped, every field is validated, the body is capped at 2 MB, and SQL is
+  parameterized. `401` for a bad key, `429` after 30 failures from one address in 5 minutes,
+  `400` on invalid JSON or body, `413` over the cap, `502` if the database fails.
+
+## Tests and checks
 
 ```bash
-BASE=https://banked.<your-subdomain>.workers.dev
-curl -s "$BASE/api/health"                                          # 200 JSON
-curl -s -o /dev/null -w '%{http_code}\n' -X POST "$BASE/api/sync"    # 401
-curl -s "$BASE/manifest.webmanifest" | head -c 80                    # JSON manifest
+npm run typecheck          # tsc --noEmit, strict, no unused locals
+npm test                   # unit suite: dates, streaks, badges, sync merge, validation, retries
+npm run test:integration   # spawns turso dev and drives the real Worker fetch handler
 ```
 
-Then unlock in the browser with the app key, log a run, and confirm `select count(*) from runs`
-grows on the database.
+The integration suite covers the auth matrix, throttling, the body cap, last-write-wins,
+soft deletes, the future rain-check refusal, idempotent migrations and the `502` path, against
+a real libSQL server rather than a fake.
+
+## Project layout
+
+```
+src/shared/     pure logic shared by client, Worker and tests
+                dates, stats (streak, totals), badges, places, sync merge, validation
+src/client/     the PWA: store, sync engine, api client, views, styles
+src/worker/     Worker fetch handler and the libSQL queries
+migrations/     versioned SQL, applied by scripts/migrate.ts
+public/         icons, manifest, robots.txt, service worker template
+scripts/        build (esbuild + service worker version), migrate, icon generator
+tests/          unit tests and the integration suite
+docs/           screenshot, design decisions
+```
+
+## Security model
+
+- Single user, single key. The server holds a SHA-256 hash, never the key. Wrong keys are
+  throttled per IP inside the isolate; the correct key still works while an address is locked
+  out and clears its failure count.
+- The database token is database-scoped and lives only as a Worker secret. The client never
+  sees a database credential.
+- Per-field validation on every sync, parameterized SQL only, schema-level checks for the
+  bounds SQLite can express, and a 2 MB body cap.
+- `robots.txt` disallows everything and pages carry `noindex, nofollow`: this is a personal
+  log, not a public site.
+- API responses are JSON with `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and
+  `Referrer-Policy: no-referrer`; there are no CORS headers, so other origins cannot read them.
+
+## iPhone install
+
+1. Open the URL in Safari, paste the access key once (it stays on the phone).
+2. Share → Add to Home Screen.
+3. The icon is a snapshot: delete and re-add it if the mark ever changes.
+
+## Known limits
+
+Deliberate for a single-owner app: last-write-wins on client clocks (one phone is assumed),
+rain checks cannot be placed in the future, no weekend scheduling, no pagination on pull, no
+push notifications, no social features. See [docs/DECISIONS.md](docs/DECISIONS.md) for the full
+list and the reasoning.
+
+## License
+
+[MIT Non-Commercial (MIT-NC)](LICENSE): use, copy, modify and share for non-commercial
+purposes; commercial use needs written permission from the copyright holder.
